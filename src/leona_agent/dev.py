@@ -1,6 +1,7 @@
-"""Grafo de desenvolvimento: Planner -> Coder (ferramentas) -> Tester (testes de verdade) -> Reviewer.
+"""Grafo de desenvolvimento montado a partir de um fluxo (flows/*.yaml).
 
-O Tester não é um modelo: é o pytest rodando no worktree. O Reviewer só entra quando os testes passam.
+Tipos: plan, code, tests (pytest de verdade, sem modelo), review e o genérico `agent`.
+Travas: iterações do `code`, custo da rodada e total de passos, para nenhum laço rodar para sempre.
 """
 import operator
 from typing import Annotated, TypedDict
@@ -13,6 +14,10 @@ from .llm import ask, ask_tools
 from .workspace import TOOLS, Workspace
 
 
+def _merge(a: dict, b: dict) -> dict:
+    return {**(a or {}), **(b or {})}
+
+
 class DevState(TypedDict):
     run_id: str
     task: str
@@ -22,10 +27,12 @@ class DevState(TypedDict):
     review: str
     approved: bool
     iteration: int
+    steps: int
     max_iterations: int
     max_cost_usd: float
     cost_usd: float
     cost_by_agent: dict[str, float]
+    notes: Annotated[dict, _merge]
     transcript: Annotated[list[dict], operator.add]
 
 
@@ -40,19 +47,43 @@ def _record(state: DevState, name: str, reply, step: int) -> dict:
     }
 
 
+def _verdict(text: str) -> bool:
+    first = text.strip().splitlines()[0].upper() if text.strip() else ""
+    return "VEREDITO: APROVADO" in first
+
+
+def _tools_for(agent, default_all: bool):
+    names = set(agent.tools) or ({t["function"]["name"] for t in TOOLS} if default_all else set())
+    return [t for t in TOOLS if t["function"]["name"] in names], names
+
+
 def build_dev_graph(ws: Workspace, flow: Flow | None = None):
     flow = flow or load_flow("dev")
 
+    def can_continue(state: DevState) -> bool:
+        return (state["iteration"] < state["max_iterations"] and state["cost_usd"] < state["max_cost_usd"]
+                and state.get("steps", 0) < flow.max_steps)
+
+    def counted(fn):
+        def wrapped(state: DevState) -> dict:
+            out = fn(state)
+            out["steps"] = state.get("steps", 0) + 1
+            return out
+        return wrapped
+
+    def spent(state, agent):
+        return state["cost_by_agent"].get(agent.name, 0.0)
+
     def make_plan(name, st):
-        def node(state: DevState) -> dict:
+        def node(state):
             agent = load_agent(st["agent"])
             msg = f"Tarefa:\n{state['task']}\n\nArquivos do projeto:\n{ws.list_files(ws.workdir)}"
-            reply = ask(agent, msg, run_id=state["run_id"], step=0, spent_by_agent=state["cost_by_agent"].get(agent.name, 0.0))
+            reply = ask(agent, msg, run_id=state["run_id"], step=0, spent_by_agent=spent(state, agent))
             return {"plan": reply.text, **_record(state, agent.name, reply, 0)}
         return node
 
     def make_code(name, st):
-        def node(state: DevState) -> dict:
+        def node(state):
             agent = load_agent(st["agent"])
             it = state["iteration"] + 1
             msg = f"Tarefa:\n{state['task']}\n\nPlano:\n{state['plan']}\n\nPasta do projeto: {ws.workdir}"
@@ -60,13 +91,15 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None):
                 msg += f"\n\nOs testes FALHARAM na última tentativa. Saída:\n{state['test_output']}"
             if state["review"] and not state["approved"]:
                 msg += f"\n\nO Reviewer REPROVOU. Parecer:\n{state['review']}"
-            reply = ask_tools(agent, msg, run_id=state["run_id"], step=it, tools=TOOLS, call_tool=ws.call,
-                              spent_by_agent=state["cost_by_agent"].get(agent.name, 0.0))
+            tools, allowed = _tools_for(agent, default_all=True)
+            reply = ask_tools(agent, msg, run_id=state["run_id"], step=it, tools=tools,
+                              call_tool=lambda n, a: ws.call(n, a) if n in allowed else f"ERRO: ferramenta {n} não permitida",
+                              spent_by_agent=spent(state, agent))
             return {"iteration": it, "review": "", **_record(state, agent.name, reply, it)}
         return node
 
     def make_tests(name, st):
-        def node(state: DevState) -> dict:
+        def node(state):
             ok, out = ws.run_tests()
             line = out.strip().splitlines()[-1] if out.strip() else ""
             return {"tests_ok": ok, "test_output": out, "transcript": [
@@ -75,38 +108,66 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None):
         return node
 
     def make_review(name, st):
-        def node(state: DevState) -> dict:
+        def node(state):
             agent = load_agent(st["agent"])
             msg = (f"Tarefa:\n{state['task']}\n\nPlano:\n{state['plan']}\n\n"
                    f"Resultado dos testes (passando):\n{state['test_output']}\n\nDiff:\n```diff\n{ws.diff()}\n```")
-            reply = ask(agent, msg, run_id=state["run_id"], step=state["iteration"],
-                        spent_by_agent=state["cost_by_agent"].get(agent.name, 0.0))
-            first = reply.text.strip().splitlines()[0].upper() if reply.text.strip() else ""
-            return {"review": reply.text, "approved": "VEREDITO: APROVADO" in first,
-                    **_record(state, agent.name, reply, state["iteration"])}
+            reply = ask(agent, msg, run_id=state["run_id"], step=state["iteration"], spent_by_agent=spent(state, agent))
+            return {"review": reply.text, "approved": _verdict(reply.text), **_record(state, agent.name, reply, state["iteration"])}
         return node
 
-    makers = {"plan": make_plan, "code": make_code, "tests": make_tests, "review": make_review}
+    def make_agent(name, st):
+        """Passo genérico: monta o contexto pelo `include`, chama o agente (com ferramentas se ele tiver) e guarda a saída."""
+        def node(state):
+            agent = load_agent(st["agent"])
+            parts = [f"Tarefa:\n{state['task']}"]
+            for item in st.get("include") or []:
+                if item == "plan":
+                    parts.append(f"Plano:\n{state['plan']}")
+                elif item == "test_output":
+                    parts.append(f"Saída dos testes:\n{state['test_output']}")
+                elif item == "review":
+                    parts.append(f"Parecer anterior:\n{state['review']}")
+                elif item == "diff":
+                    parts.append(f"Diff:\n```diff\n{ws.diff()}\n```")
+                elif str(item).startswith("notes."):
+                    key = item.split(".", 1)[1]
+                    parts.append(f"{key}:\n{state.get('notes', {}).get(key, '(ainda não existe)')}")
+            if st.get("instruction"):
+                parts.append(st["instruction"])
+            parts.append(f"Pasta do projeto: {ws.workdir}")
+            msg = "\n\n".join(parts)
+            step_no = state["iteration"]
+            tools, allowed = _tools_for(agent, default_all=False)
+            if tools:
+                reply = ask_tools(agent, msg, run_id=state["run_id"], step=step_no, tools=tools,
+                                  call_tool=lambda n, a: ws.call(n, a) if n in allowed else f"ERRO: ferramenta {n} não permitida",
+                                  spent_by_agent=spent(state, agent))
+            else:
+                reply = ask(agent, msg, run_id=state["run_id"], step=step_no, spent_by_agent=spent(state, agent))
+            out = {"notes": {st.get("output", name): reply.text}, **_record(state, agent.name, reply, step_no)}
+            if st.get("verdict"):
+                out.update({"review": reply.text, "approved": _verdict(reply.text)})
+            return out
+        return node
+
+    makers = {"plan": make_plan, "code": make_code, "tests": make_tests, "review": make_review, "agent": make_agent}
     end = lambda t: END if t == "end" else t  # noqa: E731
 
     g = StateGraph(DevState)
     for name, st in flow.steps.items():
-        g.add_node(name, makers[st["type"]](name, st))
+        g.add_node(name, counted(makers[st["type"]](name, st)))
     g.add_edge(START, flow.start)
     for name, st in flow.steps.items():
         kind = st["type"]
-        if kind in ("plan", "code"):
+        if kind in ("plan", "code") or (kind == "agent" and not st.get("verdict")):
             g.add_edge(name, end(st["next"]))
         elif kind == "tests":
             ok, bad = end(st["on_pass"]), end(st["on_fail"])
-            g.add_conditional_edges(name, lambda s, ok=ok, bad=bad: ok if s["tests_ok"] else (bad if _can_continue(s) else END),
+            g.add_conditional_edges(name, lambda s, ok=ok, bad=bad: ok if s["tests_ok"] else (bad if can_continue(s) else END),
                                     {t: t for t in {ok, bad, END}})
-        else:
+        else:  # review ou agent com verdict
             ok, bad = end(st["on_approve"]), end(st["on_reject"])
-            g.add_conditional_edges(name, lambda s, ok=ok, bad=bad: ok if s["approved"] else (bad if _can_continue(s) else END),
+            g.add_conditional_edges(name, lambda s, ok=ok, bad=bad: ok if s["approved"] else (bad if can_continue(s) else END),
                                     {t: t for t in {ok, bad, END}})
     return g.compile()
-
-
-def _can_continue(state: DevState) -> bool:
-    return state["iteration"] < state["max_iterations"] and state["cost_usd"] < state["max_cost_usd"]

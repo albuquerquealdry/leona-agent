@@ -1,4 +1,18 @@
-"""Definição de fluxo em YAML (flows/*.yaml), validada antes de virar grafo."""
+"""Definição de fluxo em YAML (flows/*.yaml), validada antes de virar grafo.
+
+Tipos de passo:
+  plan    agente escreve o plano                       -> next
+  code    agente com ferramentas altera o worktree     -> next
+  tests   roda o pytest (sem modelo)                   -> on_pass / on_fail
+  review  agente aprova ou reprova o diff              -> on_approve / on_reject
+  agent   passo genérico: qualquer agente, qualquer contexto
+            include:     o que ele recebe (plan, test_output, review, diff, notes.<saida>)
+            instruction: texto extra para este passo
+            output:      nome onde o resultado fica guardado (vira notes.<output>)
+            verdict:     true => ele aprova/reprova (1ª linha 'VEREDITO: APROVADO|REPROVADO')
+                         e as rotas passam a ser on_approve / on_reject; senão, next
+"""
+import re
 from dataclasses import dataclass, field
 
 import yaml
@@ -6,8 +20,16 @@ import yaml
 from .config import ROOT
 
 FLOWS_DIR = ROOT / "flows"
-ROUTES = {"plan": ("next",), "code": ("next",), "tests": ("on_pass", "on_fail"), "review": ("on_approve", "on_reject")}
-NEEDS_AGENT = {"plan", "code", "review"}
+BASE_ROUTES = {"plan": ("next",), "code": ("next",), "tests": ("on_pass", "on_fail"), "review": ("on_approve", "on_reject")}
+NEEDS_AGENT = {"plan", "code", "review", "agent"}
+INCLUDES = {"plan", "test_output", "review", "diff"}
+FLOW_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
+def routes_for(step: dict) -> tuple[str, ...]:
+    if step.get("type") == "agent":
+        return ("on_approve", "on_reject") if step.get("verdict") else ("next",)
+    return BASE_ROUTES.get(step.get("type"), ())
 
 
 @dataclass
@@ -17,6 +39,7 @@ class Flow:
     steps: dict[str, dict]
     max_iterations: int = 4
     max_cost_usd: float = 0.30
+    max_steps: int = 40
     raw: str = field(default="", repr=False)
 
 
@@ -30,15 +53,18 @@ def parse_flow(text: str) -> Flow:
         errors.append(f"'start' ({data.get('start')!r}) não é um passo")
     for name, st in steps.items():
         kind = st.get("type")
-        if kind not in ROUTES:
-            errors.append(f"{name}: tipo {kind!r} inválido (use {', '.join(ROUTES)})")
+        if kind not in BASE_ROUTES and kind != "agent":
+            errors.append(f"{name}: tipo {kind!r} inválido (use plan, code, tests, review ou agent)")
             continue
         if kind in NEEDS_AGENT:
             try:
                 load_agent(st.get("agent", ""))
             except Exception:  # noqa: BLE001
                 errors.append(f"{name}: agente {st.get('agent')!r} não existe em agents/")
-        for route in ROUTES[kind]:
+        for item in st.get("include", []) or []:
+            if item not in INCLUDES and not str(item).startswith("notes."):
+                errors.append(f"{name}.include: {item!r} inválido (use {', '.join(sorted(INCLUDES))} ou notes.<saida>)")
+        for route in routes_for(st):
             target = st.get(route)
             if target != "end" and target not in steps:
                 errors.append(f"{name}.{route}: destino {target!r} não existe (use um passo ou 'end')")
@@ -46,11 +72,22 @@ def parse_flow(text: str) -> Flow:
         raise ValueError("fluxo inválido:\n- " + "\n- ".join(errors))
     lim = data.get("limits") or {}
     return Flow(name=data.get("name", "dev"), start=data["start"], steps=steps, raw=text,
-                max_iterations=int(lim.get("max_iterations", 4)), max_cost_usd=float(lim.get("max_cost_usd", 0.30)))
+                max_iterations=int(lim.get("max_iterations", 4)), max_cost_usd=float(lim.get("max_cost_usd", 0.30)),
+                max_steps=int(lim.get("max_steps", 40)))
+
+
+def flow_path(name: str):
+    if not FLOW_NAME.fullmatch(name):
+        raise ValueError("nome de fluxo inválido (use letras minúsculas, números e hífen)")
+    return FLOWS_DIR / f"{name}.yaml"
 
 
 def load_flow(name: str = "dev") -> Flow:
-    path = FLOWS_DIR / f"{name}.yaml"
+    path = flow_path(name)
     if not path.exists():
         raise FileNotFoundError(f"fluxo '{name}' não existe em {FLOWS_DIR}")
     return parse_flow(path.read_text())
+
+
+def list_flows() -> list[str]:
+    return sorted(p.stem for p in FLOWS_DIR.glob("*.yaml"))

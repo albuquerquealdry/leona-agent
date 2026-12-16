@@ -1,8 +1,11 @@
 """Um agente é um arquivo em agents/<nome>.md: frontmatter YAML + prompt de sistema."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
 import yaml
 
 from .config import AGENTS_DIR
+
+TOOL_NAMES = ["list_files", "read_file", "write_file", "run_tests"]
 
 
 @dataclass(frozen=True)
@@ -14,6 +17,9 @@ class Agent:
     temperature: float = 0.2
     budget_usd: float = 0.05          # teto por rodada (aplicado no código)
     daily_budget_usd: float = 0.50    # teto por dia (aplicado pelo gateway, com chave virtual própria)
+    role: str = ""                    # uma frase: o que este gatinho faz
+    tools: list = field(default_factory=list)   # ferramentas permitidas (vazio = só conversa)
+    cat: dict = field(default_factory=dict)     # aparência no painel: color, accessory, stripes
 
 
 def load_agent(name: str) -> Agent:

@@ -26,7 +26,7 @@ def run_dev(task: str, workdir: str, max_iter: int | None = None, max_cost: floa
     final: dict = {}
     for update in build_dev_graph(ws, flow).stream(
         {"run_id": run_id, "task": task, "plan": "", "tests_ok": False, "test_output": "", "review": "",
-         "approved": False, "iteration": 0, "max_iterations": max_iter, "max_cost_usd": max_cost,
+         "approved": False, "iteration": 0, "steps": 0, "notes": {}, "max_iterations": max_iter, "max_cost_usd": max_cost,
          "cost_usd": 0.0, "cost_by_agent": {}, "transcript": []},
         stream_mode="values",
     ):

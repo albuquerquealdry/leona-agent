@@ -83,3 +83,92 @@ def test_fluxo_customizado_sem_reviewer(monkeypatch):
         "run_id": "t", "task": "x", "plan": "", "tests_ok": False, "test_output": "", "review": "", "approved": False,
         "iteration": 0, "max_iterations": 3, "max_cost_usd": 1.0, "cost_usd": 0.0, "cost_by_agent": {}, "transcript": []})
     assert final["tests_ok"] and final["iteration"] == 2 and "dev-reviewer" not in seen
+
+
+# ---- passo genérico `agent` ----
+def _state(**over):
+    base = {"run_id": "t", "task": "x", "plan": "", "tests_ok": False, "test_output": "", "review": "", "approved": False,
+            "iteration": 0, "steps": 0, "notes": {}, "max_iterations": 5, "max_cost_usd": 1.0, "cost_usd": 0.0,
+            "cost_by_agent": {}, "transcript": []}
+    return {**base, **over}
+
+
+def test_passo_agent_recebe_contexto_e_guarda_saida(monkeypatch):
+    from leona_agent.flow import parse_flow
+    f = parse_flow("""start: p
+steps:
+  p: {type: plan, agent: planner, next: doc}
+  doc:
+    type: agent
+    agent: reviewer
+    include: [plan]
+    instruction: Escreva a documentação.
+    output: docs
+    next: fim
+  fim:
+    type: agent
+    agent: planner
+    include: [notes.docs]
+    next: end
+""")
+    prompts = {}
+
+    def fake_ask(a, m, **k):
+        prompts[a.name + str(len(prompts))] = m
+        return Reply("PLANO-X" if a.name == "planner" and not prompts.get("planner0") else "texto", 0.01, 1, 1)
+
+    monkeypatch.setattr(dev, "ask", fake_ask)
+    final = dev.build_dev_graph(FakeWs([]), f).invoke(_state())
+    assert "docs" in final["notes"]
+    assert any("Escreva a documentação." in m and "Plano:" in m for m in prompts.values())
+    assert any("docs:" in m for m in prompts.values())
+    assert final["steps"] == 3
+
+
+def test_passo_agent_com_verdict_reprova_e_volta(monkeypatch):
+    from leona_agent.flow import parse_flow
+    f = parse_flow("""start: sec
+steps:
+  sec: {type: agent, agent: reviewer, verdict: true, on_approve: end, on_reject: fix}
+  fix: {type: agent, agent: planner, include: [review], next: sec}
+""")
+    answers = iter(["VEREDITO: REPROVADO\n- senha no código", "ajustei", "VEREDITO: APROVADO"])
+    monkeypatch.setattr(dev, "ask", lambda a, m, **k: Reply(next(answers), 0.01, 1, 1))
+    final = dev.build_dev_graph(FakeWs([]), f).invoke(_state())
+    assert final["approved"] and final["steps"] == 3
+
+
+def test_laco_infinito_e_cortado_pelo_limite_de_passos(monkeypatch):
+    """Dois agentes que se reprovam para sempre: sem passar por `code`, só o limite de passos segura."""
+    from leona_agent.flow import parse_flow
+    f = parse_flow("""limits: {max_steps: 6}
+start: a
+steps:
+  a: {type: agent, agent: reviewer, verdict: true, on_approve: end, on_reject: b}
+  b: {type: agent, agent: planner, next: a}
+""")
+    monkeypatch.setattr(dev, "ask", lambda a, m, **k: Reply("VEREDITO: REPROVADO", 0.0, 1, 1))
+    final = dev.build_dev_graph(FakeWs([]), f).invoke(_state())
+    assert not final["approved"] and final["steps"] <= 7
+
+
+def test_include_invalido_e_rejeitado():
+    import pytest
+    from leona_agent.flow import parse_flow
+    with pytest.raises(ValueError) as e:
+        parse_flow("start: a\nsteps:\n  a: {type: agent, agent: planner, include: [segredos], next: end}\n")
+    assert "segredos" in str(e.value)
+
+
+def test_ferramenta_nao_permitida_ao_agente_e_negada(monkeypatch):
+    from leona_agent.flow import parse_flow
+    f = parse_flow("start: a\nsteps:\n  a: {type: code, agent: dev-coder, next: end}\n")
+    captured = {}
+
+    def fake_tools(agent, msg, *, tools, call_tool, **k):
+        captured["tools"] = sorted(t["function"]["name"] for t in tools)
+        return Reply("ok", 0.0, 1, 1)
+
+    monkeypatch.setattr(dev, "ask_tools", fake_tools)
+    dev.build_dev_graph(FakeWs([]), f).invoke(_state())
+    assert captured["tools"] == ["list_files", "read_file", "run_tests", "write_file"]

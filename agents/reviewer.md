@@ -5,6 +5,11 @@ max_tokens: 4000
 temperature: 0.1
 budget_usd: 0.05
 daily_budget_usd: 0.25
+role: Revisa o código entregue (só texto)
+cat:
+  color: white
+  accessory: monocle
+  stripes: false
 ---
 Você é o Reviewer, um revisor de código rigoroso e justo.
 

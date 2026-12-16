@@ -265,8 +265,8 @@ a { color: var(--accent); }
         <div class="phase-body">
           <div class="phase-head"><h3>Painel de fluxos e custo</h3><span class="tag">no ar</span></div>
           <ul>
-            <li>Fluxo em <code>flows/dev.yaml</code> (passos, tipos e rotas), validado antes de salvar e editável no painel. Painel próprio em <code>uv run leona panel</code> (localhost:8088): jobs, custo, agentes e fluxo. Decidi não usar n8n/Dify aqui: o fluxo já é um arquivo versionado e o painel edita esse arquivo. O n8n pode voltar só como gatilho (Jira etc.).</li>
-            <li>Dashboard de custo por agente, modelo, provider, dia e rodada, lendo o gateway.</li>
+            <li>Fluxos em <code>flows/*.yaml</code> (passos, tipos e rotas), validados antes de salvar. Passo genérico <code>agent</code>: qualquer agente, com o contexto que você escolher, podendo julgar e voltar. Painel próprio em <code>uv run leona panel</code> (localhost:8088), no estilo caderno de gatinhos: cada agente é um gatinho que você cria, edita e apaga (cor, acessório, modelo, ferramentas, prompt, ração), os jobs mostram a conversa deles em balões e o fluxo é desenhado como gatinhos ligados por setas. Decidi não usar n8n/Dify aqui: o fluxo já é um arquivo versionado e o painel edita esse arquivo. O n8n pode voltar só como gatilho (Jira etc.).</li>
+            <li>Dashboard de custo por agente, modelo, provider, dia e rodada, lendo o gateway. A ração do dia é o budget de cada gatinho.</li>
             <li>Chave virtual por agente com budget diário: o gateway bloqueia sozinho (HTTP 422) quando estoura. <code>uv run leona keys sync</code>.</li>
           </ul>
           <p class="done">Pronto quando: crio um fluxo novo no painel sem mexer em código e vejo quanto ele gastou.</p>
@@ -275,9 +275,10 @@ a { color: var(--accent); }
       <li class="phase">
         <div class="badge">6</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Deploy e maturidade</h3><span class="tag next">próxima</span></div>
+          <div class="phase-head"><h3>Deploy e maturidade</h3></div>
           <ul>
             <li>CI/CD com gate de aprovação e rollback.</li>
+            <li>Passo <code>harness</code>: OpenHands (ou outro) no lugar do Coder caseiro, ainda a pesquisar.</li>
             <li>Fallback automático entre providers e roteamento por custo.</li>
             <li>Avaliações para medir se mudar de modelo piorou o resultado.</li>
           </ul>

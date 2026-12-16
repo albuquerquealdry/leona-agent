@@ -29,7 +29,8 @@ PT-BR, casual. O dono quer entender cada passo: explicar o conceito antes de exe
 - `src/leona_agent/dev.py` grafo Planner, Coder, Tester (pytest), Reviewer
 - `src/leona_agent/{queue,worker,runner,github,notify}.py` fila SQLite, worker, execução de rodada, integração GitHub e avisos
 - `flows/dev.yaml` fluxo em YAML (passos, tipos, rotas, limites); `uv run leona flow check` valida
-- `src/leona_agent/{flow,keys,panel}.py` + `panel.html` motor de fluxo, chaves virtuais por agente (budget diário no gateway), painel local (`uv run leona panel`, porta 8088)
+- `src/leona_agent/{flow,keys,panel}.py` + `web/` (index.html, style.css, cats.js, app.js): motor de fluxo, chaves virtuais por agente (budget diário no gateway), painel local no estilo caderno de gatinhos (`uv run leona panel`, porta 8088). Cada agente é um gatinho SVG definido em `cats.js`; cores e acessórios válidos ficam em `panel.py` e precisam existir nos dois lugares (há teste).
+- Agente: frontmatter com `role`, `tools` e `cat` (color, accessory, stripes) além de modelo e orçamentos. Passo genérico de fluxo: `type: agent` (ver docstring de `flow.py`).
 - `infra/launchd/` e `scripts/install-service.sh` serviço do worker no macOS
 - `examples/` projetos-alvo para os agentes trabalharem
 - `tests/` testes sem chamar modelo (`uv run pytest`)

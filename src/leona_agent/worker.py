@@ -26,7 +26,7 @@ def process_one(q: Queue, runner=run_dev, max_iter: int | None = None, max_cost:
         return False
     log = lambda s: print(f"[job {job['id']}] {s}", flush=True)  # noqa: E731
     try:
-        res = runner(job["task"], job["workdir"], max_iter, max_cost, echo=log)
+        res = runner(job["task"], job["workdir"], max_iter, max_cost, echo=log, flow_name=job["flow"])
     except Exception as e:  # noqa: BLE001 - qualquer falha vira status 'failed', o worker segue vivo
         traceback.print_exc()
         q.update(job["id"], status="failed", error=f"{type(e).__name__}: {e}")

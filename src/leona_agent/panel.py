@@ -15,14 +15,18 @@ import requests
 import yaml
 
 from . import github, keys
-from .agents import load_agent
-from .config import AGENTS_DIR, GATEWAY_KEY, GATEWAY_URL, ROOT
-from .flow import FLOWS_DIR, parse_flow
+from .agents import TOOL_NAMES, load_agent
+from .config import AGENTS_DIR, GATEWAY_KEY, GATEWAY_URL, ROOT, RUNS_DIR
+from .flow import FLOW_NAME, flow_path, list_flows, load_flow, parse_flow
 from .queue import Queue
 
-HTML = (Path(__file__).parent / "panel.html").read_text()
+WEB = Path(__file__).parent / "web"
+STATIC = {"index.html": "text/html", "style.css": "text/css", "cats.js": "text/javascript", "app.js": "text/javascript"}
+CAT_COLORS = ["peach", "ginger", "grey", "white", "black", "cream", "lilac", "mint", "sky"]
+CAT_ACCESSORIES = ["none", "glasses", "headphones", "magnifier", "monocle", "hat", "bow", "scarf", "bell", "star"]
+AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 _GW = GATEWAY_URL.rsplit("/v1", 1)[0]
-AGENT_FIELDS = ["name", "model", "max_tokens", "temperature", "budget_usd", "daily_budget_usd"]
+AGENT_FIELDS = ["name", "model", "max_tokens", "temperature", "budget_usd", "daily_budget_usd", "role", "tools", "cat"]
 
 
 def _gw(path: str, **params):
@@ -69,23 +73,54 @@ def list_agents() -> list[dict]:
     return out
 
 
-def save_agent(name: str, data: dict) -> dict:
-    if not re.fullmatch(r"[\w-]+", name) or not (AGENTS_DIR / f"{name}.md").exists():
+def write_agent(name: str, data: dict, creating: bool) -> dict:
+    path = AGENTS_DIR / f"{name}.md"
+    if not AGENT_NAME.fullmatch(name):
+        raise ValueError("nome inválido (use letras minúsculas, números e hífen)")
+    if creating and path.exists():
+        raise ValueError(f"já existe um gatinho chamado {name}")
+    if not creating and not path.exists():
         raise ValueError("agente inexistente")
     if data["model"] not in models():
         raise ValueError(f"modelo {data['model']!r} não existe no gateway")
-    meta = {"name": name, "model": data["model"], "max_tokens": int(data["max_tokens"]),
-            "temperature": float(data["temperature"]), "budget_usd": float(data["budget_usd"]),
-            "daily_budget_usd": float(data["daily_budget_usd"])}
+    tools = list(data.get("tools") or [])
+    if any(t not in TOOL_NAMES for t in tools):
+        raise ValueError(f"ferramenta inválida (use {', '.join(TOOL_NAMES)})")
+    cat = data.get("cat") or {}
+    if cat.get("color", "peach") not in CAT_COLORS or cat.get("accessory", "none") not in CAT_ACCESSORIES:
+        raise ValueError("aparência inválida")
     if not str(data.get("system", "")).strip():
         raise ValueError("o prompt não pode ficar vazio")
-    (AGENTS_DIR / f"{name}.md").write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{data['system'].strip()}\n")
+    meta = {"name": name, "model": data["model"], "max_tokens": int(data["max_tokens"]),
+            "temperature": float(data["temperature"]), "budget_usd": float(data["budget_usd"]),
+            "daily_budget_usd": float(data["daily_budget_usd"]), "role": str(data.get("role", ""))[:120],
+            "tools": tools, "cat": {"color": cat.get("color", "peach"), "accessory": cat.get("accessory", "none"),
+                                    "stripes": bool(cat.get("stripes", False))}}
+    path.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False, allow_unicode=True)}---\n{data['system'].strip()}\n")
     try:
         k = keys.load_keys()
         keys.sync_agent(load_agent(name), k)
         keys._save(k)
     except Exception as e:  # noqa: BLE001
         return {"ok": True, "aviso": f"salvo, mas o budget no gateway não foi atualizado: {e}"}
+    return {"ok": True}
+
+
+def delete_agent(name: str) -> dict:
+    path = AGENTS_DIR / f"{name}.md"
+    if not AGENT_NAME.fullmatch(name) or not path.exists():
+        raise ValueError("agente inexistente")
+    users = [f for f in list_flows() if any(st.get("agent") == name for st in (yaml.safe_load(flow_path(f).read_text()).get("steps") or {}).values())]
+    if users:
+        raise ValueError(f"o gatinho {name} é usado nos fluxos: {', '.join(users)}. Tire-o de lá antes.")
+    path.unlink()
+    k = keys.load_keys()
+    if k.pop(name, None):
+        keys._save(k)
+    try:  # a chave virtual no gateway também some
+        requests.post(f"{_GW}/key/delete", headers={"Authorization": f"Bearer {GATEWAY_KEY}"}, json={"key_aliases": [f"agent-{name}"]}, timeout=15)
+    except Exception:  # noqa: BLE001
+        pass
     return {"ok": True}
 
 
@@ -100,10 +135,35 @@ def job_rows() -> list[dict]:
         d = dict(r)
         s = json.loads(d.pop("summary") or "null")
         d["files"] = s["files_changed"] if s else []
+        d["agents"] = list(s["cost_by_agent"]) if s else []
         d["tests_ok"] = s["tests_ok"] if s else None
         d["review_ok"] = s["reviewer_approved"] if s else None
         rows.append(d)
     return rows[::-1]
+
+
+def job_chat(job_id: int) -> list[dict]:
+    job = Queue().get(job_id)
+    if not job["run_id"]:
+        return []
+    path = RUNS_DIR / job["run_id"] / "transcript.json"
+    return json.loads(path.read_text()) if path.exists() else []
+
+
+def flows_overview() -> list[dict]:
+    out = []
+    for name in list_flows():
+        try:
+            f = load_flow(name)
+            out.append({"name": name, "steps": len(f.steps), "ok": True})
+        except Exception as e:  # noqa: BLE001
+            out.append({"name": name, "steps": 0, "ok": False, "erro": str(e)})
+    return out
+
+
+def flow_detail(name: str) -> dict:
+    raw = flow_path(name).read_text()
+    return {"name": name, "raw": raw, "steps": yaml.safe_load(raw)}
 
 
 def approve(job_id: int) -> dict:
@@ -155,15 +215,27 @@ def make_handler(port: int):
             if not self._guard():
                 return
             try:
-                route = self.path.split("?")[0]
+                from urllib.parse import parse_qs, urlparse
+                u = urlparse(self.path)
+                route, qs = u.path, parse_qs(u.query)
                 if route == "/":
-                    return self._send(200, HTML, "text/html")
+                    route = "/static/index.html"
+                if route.startswith("/static/"):
+                    fname = route[len("/static/"):]
+                    if fname not in STATIC:
+                        return self._send(404, {"erro": "não encontrado"})
+                    return self._send(200, (WEB / fname).read_bytes(), STATIC[fname])
+                if m := re.fullmatch(r"/api/jobs/(\d+)/chat", route):
+                    return self._send(200, job_chat(int(m[1])))
                 routes = {"/api/jobs": job_rows, "/api/cost": cost_report, "/api/agents": list_agents, "/api/models": models,
-                          "/api/git": git_pending,
-                          "/api/flow": lambda: {"raw": (FLOWS_DIR / "dev.yaml").read_text(), "steps": yaml.safe_load((FLOWS_DIR / "dev.yaml").read_text())}}
+                          "/api/git": git_pending, "/api/flows": flows_overview,
+                          "/api/meta": lambda: {"colors": CAT_COLORS, "accessories": CAT_ACCESSORIES, "tools": TOOL_NAMES},
+                          "/api/flow": lambda: flow_detail((qs.get("name") or ["dev"])[0])}
                 if route in routes:
                     return self._send(200, routes[route]())
                 self._send(404, {"erro": "não encontrado"})
+            except (ValueError, FileNotFoundError) as e:
+                self._send(400, {"erro": str(e)})
             except Exception as e:  # noqa: BLE001
                 self._send(500, {"erro": f"{type(e).__name__}: {e}"})
 
@@ -179,17 +251,39 @@ def make_handler(port: int):
                     task = str(body.get("task", "")).strip()
                     if not task:
                         raise ValueError("descreva a tarefa")
-                    return self._send(200, {"id": Queue().add(task, body.get("workdir") or ".")})
+                    flow = body.get("flow") or "dev"
+                    load_flow(flow)  # valida antes de enfileirar
+                    return self._send(200, {"id": Queue().add(task, body.get("workdir") or ".", flow=flow)})
                 if m := re.fullmatch(r"/api/jobs/(\d+)/(approve|reject)", route):
                     return self._send(200, (approve if m[2] == "approve" else reject)(int(m[1])))
+                if route == "/api/agents":
+                    return self._send(200, write_agent(str(body.get("name", "")), body, creating=True))
+                if m := re.fullmatch(r"/api/agents/([\w-]+)/delete", route):
+                    return self._send(200, delete_agent(m[1]))
                 if m := re.fullmatch(r"/api/agents/([\w-]+)", route):
-                    return self._send(200, save_agent(m[1], body))
+                    return self._send(200, write_agent(m[1], body, creating=False))
+                if route == "/api/flow/validate":
+                    f = parse_flow(body["raw"])
+                    return self._send(200, {"ok": True, "steps": yaml.safe_load(body["raw"]), "name": f.name})
                 if route == "/api/flow":
                     parse_flow(body["raw"])  # valida antes de gravar
-                    (FLOWS_DIR / "dev.yaml").write_text(body["raw"])
+                    flow_path(str(body.get("name", "dev"))).write_text(body["raw"])
+                    return self._send(200, {"ok": True})
+                if route == "/api/flows":
+                    name = str(body.get("name", ""))
+                    path = flow_path(name)
+                    if path.exists():
+                        raise ValueError(f"já existe o fluxo {name}")
+                    base = flow_path("dev").read_text().replace("name: dev", f"name: {name}", 1)
+                    path.write_text(base)
+                    return self._send(200, {"ok": True})
+                if m := re.fullmatch(r"/api/flows/([\w-]+)/delete", route):
+                    if m[1] == "dev":
+                        raise ValueError("o fluxo dev é o padrão e não pode ser apagado")
+                    flow_path(m[1]).unlink()
                     return self._send(200, {"ok": True})
                 self._send(404, {"erro": "não encontrado"})
-            except (ValueError, KeyError) as e:
+            except (ValueError, KeyError, FileNotFoundError) as e:
                 self._send(400, {"erro": str(e)})
             except Exception as e:  # noqa: BLE001
                 self._send(500, {"erro": f"{type(e).__name__}: {e}"})

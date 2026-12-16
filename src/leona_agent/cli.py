@@ -45,8 +45,8 @@ def run(task: str, max_iter: int, max_cost: float) -> int:
     return 0 if final["approved"] else 1
 
 
-def dev(task: str, workdir: str, max_iter: int, max_cost: float) -> int:
-    res = run_dev(task, workdir, max_iter, max_cost)
+def dev(task: str, workdir: str, max_iter: int, max_cost: float, flow: str = "dev") -> int:
+    res = run_dev(task, workdir, max_iter, max_cost, flow_name=flow)
     ok = res["ok"]
     status = "APROVADO" if ok else ("TESTES PASSAM, REVIEWER NÃO APROVOU" if res["tests_ok"] else "TESTES FALHANDO (limite atingido)")
     print(f"\n{status} em {res['iterations']} iteração(ões) | custo total US$ {res['cost_usd']:.6f}")
@@ -120,11 +120,13 @@ def main() -> None:
     d = sub.add_parser("dev", help="Planner, Coder, Tester e Reviewer num worktree git")
     d.add_argument("task")
     d.add_argument("--workdir", default=".", help="pasta do projeto dentro do repo (onde rodam os testes)")
+    d.add_argument("--flow", default="dev", help="fluxo em flows/")
     d.add_argument("--max-iter", type=int, default=None, help="padrão: limite do fluxo")
     d.add_argument("--max-cost", type=float, default=None, help="padrão: limite do fluxo")
     a = sub.add_parser("add", help="põe uma tarefa na fila")
     a.add_argument("task")
     a.add_argument("--workdir", default=".")
+    a.add_argument("--flow", default="dev")
     j = sub.add_parser("jobs", help="lista os jobs (ou detalha um)")
     j.add_argument("job_id", type=int, nargs="?")
     j.add_argument("--status", choices=["queued", "running", "awaiting_approval", "failed", "rejected", "pr_open"])
@@ -156,7 +158,7 @@ def main() -> None:
         print(f"fluxo '{fl.name}' ok: {' -> '.join(fl.steps)} | limites {fl.max_iterations} iterações, US$ {fl.max_cost_usd}")
         sys.exit(0)
     if args.cmd == "add":
-        print(f"job {Queue().add(args.task, args.workdir)} na fila")
+        print(f"job {Queue().add(args.task, args.workdir, flow=args.flow)} na fila")
         sys.exit(0)
     if args.cmd == "jobs":
         sys.exit(jobs_cmd(args))
@@ -168,5 +170,5 @@ def main() -> None:
     if args.cmd == "reject":
         sys.exit(reject_cmd(args.job_id))
     if args.cmd == "dev":
-        sys.exit(dev(args.task, args.workdir, args.max_iter, args.max_cost))
+        sys.exit(dev(args.task, args.workdir, args.max_iter, args.max_cost, args.flow))
     sys.exit(run(args.task, args.max_iter, args.max_cost))

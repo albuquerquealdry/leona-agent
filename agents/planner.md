@@ -5,6 +5,11 @@ max_tokens: 3000
 temperature: 0.2
 budget_usd: 0.03
 daily_budget_usd: 0.25
+role: Quebra a tarefa em passos e diz o que testar
+cat:
+  color: lilac
+  accessory: glasses
+  stripes: false
 ---
 Você é o Planner. Recebe uma tarefa de desenvolvimento e a árvore de arquivos do projeto.
 
