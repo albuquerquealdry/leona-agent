@@ -14,6 +14,7 @@ def q(tmp_path):
 def sem_aviso_real(monkeypatch):
     avisos = []
     monkeypatch.setattr(worker, "notify", lambda t, m: avisos.append((t, m)))
+    monkeypatch.setattr(worker.suggest, "suggest", lambda *a, **k: {"message": "ok?", "options": ["Testar de novo"]})   # sem chamar modelo
     return avisos
 
 

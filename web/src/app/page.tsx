@@ -35,6 +35,42 @@ function NewTask({ flows, projects, onAdded }: { flows: FlowInfo[]; projects: Pr
   );
 }
 
+const REPLY_MODE = (job: Job) => {
+  if (job.status === "awaiting_gate" && job.gate === "plan") return { label: "Responder ao plano", btn: "Pedir ajuste ao plano", hint: "O planner refaz o plano com o seu ajuste e você aprova de novo.", ph: "Ex: adicione um filtro por preço e deixe o carrinho persistir" };
+  if (job.status === "awaiting_gate") return { label: "Pedir ajuste antes de subir o sandbox", btn: "Pedir ajuste", hint: "O Coder retoma no mesmo código com o seu pedido.", ph: "O que mudar no código?" };
+  if (job.status === "awaiting_approval") return { label: "Pedir ajuste antes de entregar", btn: "Pedir ajuste", hint: "O Coder retoma no mesmo código, passa de novo por testes, sandbox e revisão, e volta para você aprovar.", ph: "Ex: troque o vermelho por laranja e aumente os preços" };
+  if (["delivered", "pr_open", "failed"].includes(job.status)) return { label: job.status === "failed" ? "Ou mande um pedido novo" : "O que mais você quer neste projeto?", btn: "Enviar novo pedido", hint: "Vira uma nova tarefa que continua a partir do que já existe.", ph: "Ex: adicione um chatbot de atendimento" };
+  return null;
+};
+
+function ReplyBox({ job, agents, onDone }: { job: Job; agents: Record<string, Agent>; onDone: () => void }) {
+  const mode = REPLY_MODE(job), [text, setText] = useState(""), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!mode) return null;
+  const send = async () => {
+    setBusy(true); setMsg(null);
+    try { const r = await api<{ msg: string }>(`/api/jobs/${job.id}/reply`, { text }); setMsg({ ok: true, text: r.msg }); setText(""); setTimeout(onDone, 800); }
+    catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+    setBusy(false);
+  };
+  const add = (o: string) => setText((t) => (t.trim() ? `${t.trim()}\n${o}` : o));
+  return (
+    <div className="card" style={{ background: "var(--paper)", display: "flex", flexDirection: "column", gap: 10 }}>
+      {job.suggestions && (
+        <div className="talk">
+          <AgentCat agents={agents} name="concierge" mood="happy" size={54} />
+          <div className="col"><span className="who">concierge</span><div className="bubble"><pre>{job.suggestions.message}</pre></div></div>
+        </div>
+      )}
+      {job.suggestions && job.suggestions.options.length > 0 && (
+        <div className="chips" aria-label="sugestões do concierge">{job.suggestions.options.map((o) => <button key={o} className="pill" onClick={() => add(o)}>{o}</button>)}</div>
+      )}
+      <label className="field">{mode.label}<textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder={mode.ph} style={{ fontFamily: "var(--sans)", fontSize: ".92rem" }} /></label>
+      <div className="actions"><button className="btn sm" disabled={busy || !text.trim()} onClick={send}>{mode.btn}</button><span className="muted" style={{ fontSize: ".82rem" }}>{mode.hint}</span></div>
+      {msg && <div className={`msg ${msg.ok ? "" : "err"}`}>{msg.text}</div>}
+    </div>
+  );
+}
+
 function JobRow({ job, agents, onChange }: { job: Job; agents: Record<string, Agent>; onChange: () => void }) {
   const [open, setOpen] = useState(false), [chat, setChat] = useState<ChatMsg[] | null>(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const load = async () => { if (chat === null && job.run_id) setChat(await api<ChatMsg[]>(`/api/jobs/${job.id}/chat`).catch(() => [])); };
@@ -42,6 +78,7 @@ function JobRow({ job, agents, onChange }: { job: Job; agents: Record<string, Ag
   useEffect(() => { // link direto: /#open=1
     if (new URLSearchParams(location.hash.slice(1)).get("open") === String(job.id)) { setOpen(true); load(); }
   }, [job.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const retry = async () => { setBusy(true); setErr(""); try { await api(`/api/jobs/${job.id}/retry`, {}); onChange(); } catch (e) { setErr((e as Error).message); setBusy(false); } };
   const act = async (what: "approve" | "reject") => {
     if (what === "approve" && job.status === "awaiting_approval" && !confirm(job.project ? `Mesclar o trabalho na main de ${job.project}?` : "Enviar a branch ao GitHub e abrir o PR?")) return;
     setBusy(true); setErr("");
@@ -67,16 +104,18 @@ function JobRow({ job, agents, onChange }: { job: Job; agents: Record<string, Ag
             {job.tests_ok !== null && <span className="tag">{job.tests_ok ? "✓ testes passando" : "✗ testes falhando"}</span>}
             {job.review_ok !== null && <span className="tag">{job.review_ok ? "✓ reviewer aprovou" : "✗ reviewer não aprovou"}</span>}
           </div>
-          {job.error && <p className="muted" style={{ margin: 0 }}>{job.error}</p>}
+          {job.error && <p className="muted" style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.error}</p>}
           {job.status === "awaiting_gate" && job.gate === "plan" && job.plan && <div className="card" style={{ background: "var(--paper)" }}><b>Plano proposto, para você aprovar</b><pre style={{ whiteSpace: "pre-wrap", font: "inherit", margin: "8px 0 0" }}>{job.plan}</pre></div>}
           <div className="actions">
             {job.status === "awaiting_gate" && <button className="btn sm" disabled={busy} onClick={() => act("approve")}>{job.gate === "plan" ? "Aprovar o plano e continuar" : "Aprovar e subir o sandbox"}</button>}
             {job.status === "awaiting_approval" && <button className="btn sm" disabled={busy} onClick={() => act("approve")}>{job.project ? "Aprovar a entrega" : "Aprovar e abrir PR"}</button>}
+            {job.status === "failed" && <button className="btn sm" disabled={busy} onClick={retry}>Tentar de novo</button>}
             {["awaiting_gate", "awaiting_approval", "failed"].includes(job.status) && <button className="btn ghost sm" disabled={busy} onClick={() => act("reject")}>Descartar</button>}
             {job.sandbox_url && <a href={job.sandbox_url} target="_blank" rel="noopener noreferrer">abrir o app ↗ ({job.sandbox_url.replace("http://", "")})</a>}
             {job.pr_url && <a href={job.pr_url} target="_blank" rel="noopener noreferrer">abrir no GitHub ↗</a>}
           </div>
           {err && <div className="msg err">{err}</div>}
+          <ReplyBox job={job} agents={agents} onDone={onChange} />
           {job.run_id && (chat ? <Chat items={chat} agents={agents} /> : <p className="muted">carregando a conversa…</p>)}
         </div>
       )}

@@ -20,6 +20,27 @@ def new_run_id() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
 
 
+def apply_resume_mode(state: dict, resume: dict, flow, max_cost: float | None) -> tuple[dict, str]:
+    """Prepara o estado salvo para retomar. Devolve (estado, passo inicial).
+    gate   : você aprovou uma pausa; segue do passo parado
+    replan : você respondeu ao plano; o planner refaz com o seu ajuste e o fluxo pausa de novo no portão
+    revise : você viu o resultado e pediu mudança; o coder retoma no mesmo código com o seu pedido como parecer"""
+    mode = resume.get("resume_mode") or "gate"
+    fb = (resume.get("feedback") or "").strip()
+    if mode == "replan":
+        state["task"] += f"\n\n## Ajuste pedido pelo dono ao plano anterior\nPlano anterior:\n{state.get('plan', '')}\n\nPedido: {fb}"
+        state.update(plan="", paused_at="")
+        return state, flow.start
+    if mode == "revise":
+        after_plan = next((st["next"] for st in flow.steps.values() if st["type"] == "plan" and st.get("next") not in (None, "end")), flow.start)
+        state.update(review=f"Pedido do dono depois de ver o resultado: {fb}", approved=False, tests_ok=False, test_output="", sandbox_ok=True,
+                     sandbox_log="", iteration=0, steps=0, paused_at="", max_cost_usd=state["cost_usd"] + (max_cost or flow.max_cost_usd))
+        return state, after_plan
+    step = resume["paused_at"]
+    state.update({"paused_at": "", "gates_passed": [*state.get("gates_passed", []), step]})
+    return state, step
+
+
 def run_dev(task: str, workdir: str = ".", max_iter: int | None = None, max_cost: float | None = None, *, run_id: str | None = None,
             flow_name: str | None = None, echo: Callable[[str], None] = print, project=None, resume: dict | None = None) -> dict:
     flow = load_flow(flow_name or (project.flow if project else "dev"))
@@ -32,10 +53,8 @@ def run_dev(task: str, workdir: str = ".", max_iter: int | None = None, max_cost
 
     if resume:   # retomada depois de uma aprovação: o worktree e o estado já existem
         state = json.loads((out / "state.json").read_text())
-        step = resume["paused_at"]
-        state.update({"paused_at": "", "gates_passed": [*state.get("gates_passed", []), step]})
-        start = step
-        echo(f"retomando {run_id} em '{step}' (aprovado)\n")
+        state, start = apply_resume_mode(state, resume, flow, max_cost)
+        echo(f"retomando {run_id} em '{start}' ({resume.get('resume_mode') or 'aprovado'})\n")
     else:
         ws.create()
         state = {"run_id": run_id, "task": task + (project.task_suffix() if project else ""), "plan": "", "tests_ok": False, "test_output": "",
@@ -72,6 +91,7 @@ def run_dev(task: str, workdir: str = ".", max_iter: int | None = None, max_cost
         (out / "resultado.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
         return result
 
+    (out / "state.json").write_text(json.dumps(final, ensure_ascii=False, default=str))   # permite pedir ajuste depois
     diff = ws.diff()
     (out / "diff.patch").write_text(diff)
     sha = ws.commit(f"leona {run_id}: {task[:60]}") if final["tests_ok"] else ""

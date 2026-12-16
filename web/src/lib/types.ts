@@ -9,7 +9,7 @@ export type Gate = "plan" | "sandbox" | "deliver";
 export type Job = {
   id: number; source: string; ref: string | null; task: string; workdir: string; flow: string; status: Status;
   run_id: string | null; branch: string | null; cost_usd: number; pr_url: string | null; error: string | null;
-  created_at: string; updated_at: string; project: string | null; gate: Gate | null; sandbox_url: string; plan: string; files: string[]; agents: string[]; tests_ok: boolean | null; review_ok: boolean | null;
+  created_at: string; updated_at: string; project: string | null; gate: Gate | null; sandbox_url: string; plan: string; suggestions: { message: string; options: string[] } | null; files: string[]; agents: string[]; tests_ok: boolean | null; review_ok: boolean | null;
 };
 export type ChatMsg = { step: number; agent: string; text: string; cost_usd: number; tokens_in: number; tokens_out: number };
 export type CostRow = { name: string; usd: number; calls: number };

@@ -3,10 +3,27 @@ import json
 import time
 import traceback
 
-from . import actions, github, keys, projects
+from . import actions, github, keys, projects, suggest
 from .notify import notify
 from .queue import Queue
-from .runner import run_dev
+from .runner import new_run_id, run_dev
+
+
+def explain(e: Exception) -> str:
+    """Mensagem humana para os erros que mais aparecem; o texto técnico vai junto, curto."""
+    raw = f"{type(e).__name__}: {e}"
+    low = raw.lower()
+    if "serviceunavailable" in low or "503" in low or "high demand" in low:
+        why = "O modelo do Gemini está sobrecarregado (503). Já tentei algumas vezes sozinho. Clique em 'Tentar de novo' em instantes."
+    elif "not authorized to call" in low:
+        why = "A chave do gatinho não tem permissão para o modelo de reserva. Rode: leona keys sync."
+    elif "budget" in low:
+        why = "A ração diária de um gatinho acabou (o gateway cortou). Aumente o limite do gatinho ou espere o dia virar."
+    elif "connection" in low or "connect" in low:
+        why = "Não consegui falar com o gateway ou com o modelo. Confira se o Docker está aberto."
+    else:
+        why = "Deu erro inesperado."
+    return f"{why}\n[{raw[:240]}]"
 
 
 def intake_issues(q: Queue, label: str = "leona") -> int:
@@ -27,15 +44,21 @@ def process_one(q: Queue, runner=run_dev, max_iter: int | None = None, max_cost:
         return False
     log = lambda s: print(f"[job {job['id']}] {s}", flush=True)  # noqa: E731
     prev = json.loads(job["summary"]) if job["summary"] else None
-    resume = prev if prev and prev.get("paused_at") else None
+    resume = prev if prev and (prev.get("paused_at") or prev.get("resume_mode")) else None
+    run_id = None
+    if not resume:   # grava o run_id antes de rodar: se quebrar no meio, dá para achar e limpar o worktree
+        run_id = new_run_id()
+        q.update(job["id"], run_id=run_id)
     try:
         project = projects.load_project(job["project"]) if job["project"] else None
-        res = runner(job["task"], job["workdir"], max_iter, max_cost, echo=log, flow_name=None if project else job["flow"], project=project, resume=resume)
+        res = runner(job["task"], job["workdir"], max_iter, max_cost, echo=log, flow_name=None if project else job["flow"], project=project, resume=resume, run_id=run_id)
     except Exception as e:  # noqa: BLE001 - qualquer falha vira status 'failed', o worker segue vivo
         traceback.print_exc()
-        q.update(job["id"], status="failed", error=f"{type(e).__name__}: {e}")
+        q.update(job["id"], status="failed", error=explain(e))
         notify("leona: job falhou", f"#{job['id']} {type(e).__name__}")
         return True
+    rest = "awaiting_gate" if res.get("paused_at") else ("awaiting_approval" if res["ok"] else "failed")
+    res["suggestions"] = suggest.suggest(job["task"], rest, {**res, "gate": res.get("gate")}, run_id=res["run_id"])   # o concierge sugere o próximo passo
     fields = dict(run_id=res["run_id"], branch=res["branch"], cost_usd=res["cost_usd"], summary=res)
     if res.get("paused_at"):
         q.update(job["id"], status="awaiting_gate", gate=res["gate"], **fields)

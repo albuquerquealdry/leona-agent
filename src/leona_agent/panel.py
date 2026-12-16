@@ -139,6 +139,7 @@ def job_rows() -> list[dict]:
         d["files"] = s["files_changed"] if s else []
         d["agents"] = list(s["cost_by_agent"]) if s else []
         d["sandbox_url"] = (s or {}).get("sandbox_url", "")
+        d["suggestions"] = (s or {}).get("suggestions")
         d["plan"] = (s or {}).get("plan", "") if d.get("status") == "awaiting_gate" else ""
         d["tests_ok"] = s["tests_ok"] if s else None
         d["review_ok"] = s["reviewer_approved"] if s else None
@@ -276,6 +277,10 @@ def make_handler(port: int):
                     flow = body.get("flow") or "dev"
                     load_flow(flow)  # valida antes de enfileirar
                     return self._send(200, {"id": Queue().add(task, body.get("workdir") or ".", flow=flow)})
+                if m := re.fullmatch(r"/api/jobs/(\d+)/reply", route):
+                    return self._send(200, actions.reply(Queue(), int(m[1]), str(body.get("text", ""))))
+                if m := re.fullmatch(r"/api/jobs/(\d+)/retry", route):
+                    return self._send(200, actions.retry(Queue(), int(m[1])))
                 if m := re.fullmatch(r"/api/jobs/(\d+)/(approve|reject)", route):
                     return self._send(200, (approve if m[2] == "approve" else reject)(int(m[1])))
                 if route == "/api/projects":

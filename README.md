@@ -21,6 +21,8 @@ uv run leona keys sync                                       # chaves virtuais c
 uv run leona flow check                                      # valida flows/dev.yaml
 uv run leona project create site-x --desc "..." --level 1 --req "requisito :: aceite"   # projeto com repositório próprio
 uv run leona add --project site-x "tarefa"                   # o worker (leona serve) executa; pausa onde a autonomia pede
+uv run leona reply 7 "agora adicione X"                         # responde ao gatinho (ajusta plano, pede mudança ou continua o projeto)
+uv run leona retry 7                                         # tenta de novo um job que falhou
 uv run leona dev --flow dev-openhands "tarefa" --workdir examples/textutils   # OpenHands escreve o código
 uv run leona eval run --label base                           # fase 6: avalia os agentes (precisa do gateway)
 uv run leona eval compare base novo                          # trocar de modelo piorou?

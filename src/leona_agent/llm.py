@@ -1,7 +1,10 @@
 """Toda chamada de modelo passa pelo gateway LiteLLM (nunca direto no provider)."""
 from dataclasses import dataclass
 
-from openai import APIStatusError, OpenAI
+import os
+import time
+
+from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
 from .agents import Agent
 from .config import GATEWAY_KEY, GATEWAY_URL
@@ -20,15 +23,6 @@ def _client_for(agent: Agent) -> OpenAI:
     return _clients[key]
 
 
-def _create(agent: Agent, **kwargs):
-    try:
-        return _client_for(agent).chat.completions.with_raw_response.create(**kwargs)
-    except APIStatusError as e:
-        if "budget_exceeded" in str(e) or "Budget has been exceeded" in str(e):
-            raise BudgetExceeded(f"{agent.name}: orçamento diário do gateway esgotado") from e
-        raise
-
-
 @dataclass
 class Reply:
     text: str
@@ -39,6 +33,34 @@ class Reply:
 
 class BudgetExceeded(RuntimeError):
     pass
+
+
+RETRY_WAITS = tuple(float(x) for x in os.environ.get("LEONA_RETRY_WAITS", "4,12,30").split(","))
+TRANSIENT_STATUS = {408, 429, 500, 502, 503, 504}
+
+
+def _is_budget(e: Exception) -> bool:
+    return "budget_exceeded" in str(e) or "Budget has been exceeded" in str(e)
+
+
+def _transient(e: Exception) -> bool:
+    """Erro passageiro: vale esperar e tentar de novo. Orçamento esgotado NÃO é passageiro."""
+    if isinstance(e, (APITimeoutError, APIConnectionError)):
+        return True
+    return isinstance(e, APIStatusError) and e.status_code in TRANSIENT_STATUS and not _is_budget(e)
+
+
+def _create(agent: Agent, **kwargs):
+    """Chama o gateway. Em erro passageiro (ex: 503 'alta demanda' do Gemini) espera e tenta de novo antes de desistir."""
+    for attempt in range(len(RETRY_WAITS) + 1):
+        try:
+            return _client_for(agent).chat.completions.with_raw_response.create(**kwargs)
+        except (APIStatusError, APIConnectionError, APITimeoutError) as e:
+            if _is_budget(e):
+                raise BudgetExceeded(f"{agent.name}: orçamento diário do gateway esgotado") from e
+            if not _transient(e) or attempt == len(RETRY_WAITS):
+                raise
+            time.sleep(RETRY_WAITS[attempt])
 
 
 def ask(agent: Agent, user_message: str, *, run_id: str, step: int, spent_by_agent: float = 0.0) -> Reply:

@@ -134,6 +134,10 @@ def main() -> None:
     w.add_argument("--interval", type=int, default=30)
     w.add_argument("--once", action="store_true", help="processa a fila uma vez e sai")
     sub.add_parser("approve", help="aprova: envia a branch e abre o PR").add_argument("job_id", type=int)
+    rp = sub.add_parser("reply", help="responde ao gatinho: ajusta o plano, pede mudança ou manda o próximo pedido")
+    rp.add_argument("job_id", type=int)
+    rp.add_argument("text")
+    sub.add_parser("retry", help="tenta de novo um job que falhou").add_argument("job_id", type=int)
     sub.add_parser("reject", help="descarta o job, o worktree e a branch").add_argument("job_id", type=int)
     pn = sub.add_parser("panel", help="painel local: jobs, custo, agentes e fluxo")
     pn.add_argument("--port", type=int, default=8088)
@@ -194,6 +198,12 @@ def main() -> None:
     if args.cmd == "serve":
         serve(Queue(), args.interval, args.once)
         sys.exit(0)
+    if args.cmd in ("reply", "retry"):
+        try:
+            r = actions.reply(Queue(), args.job_id, args.text) if args.cmd == "reply" else actions.retry(Queue(), args.job_id)
+        except ValueError as e:
+            print(e); sys.exit(1)
+        print(r["msg"]); sys.exit(0)
     if args.cmd == "approve":
         sys.exit(approve_cmd(args.job_id))
     if args.cmd == "reject":
