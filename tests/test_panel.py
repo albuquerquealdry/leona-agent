@@ -144,3 +144,19 @@ def test_caixa_de_aprovacao_pela_api(srv, monkeypatch):
     assert code == 200 and json.loads(body)["ok"] and exec_ == [SEGREDO]
     assert json.loads(_req(srv, "/api/approvals")[1]) == []
     assert any(r["decision"] == "approved" for r in json.loads(_req(srv, "/api/audit?external=1")[1]))
+
+
+def test_fluxo_pode_ser_salvo_pelo_editor_visual_como_objeto(srv, tmp_path, monkeypatch):
+    monkeypatch.setattr("leona_agent.flow.FLOWS_DIR", tmp_path)
+    doc = {"name": "visual", "start": "g", "steps": {"g": {"type": "manager", "agent": "gerente", "team": ["dev-coder"], "next": "t"},
+                                                     "t": {"type": "tests", "on_pass": "end", "on_fail": "g"}}}
+    code, body = _req(srv, "/api/flow/validate", {"doc": doc})
+    assert code == 200 and json.loads(body)["steps"]["steps"]["g"]["team"] == ["dev-coder"]
+    assert _req(srv, "/api/flow", {"name": "visual", "doc": doc})[0] == 200 and "type: manager" in (tmp_path / "visual.yaml").read_text()
+    code, body = _req(srv, "/api/flow", {"name": "visual", "doc": {**doc, "start": "nada"}})
+    assert code == 400
+
+
+def test_perfil_do_agente_so_aceita_campos_conhecidos():
+    p = panel._profile({"objective": "x" * 5000, "rules": ["a"] * 50, "manual": 1, "hack": "nao"})
+    assert len(p["objective"]) == 2000 and len(p["rules"]) == 20 and p["manual"] is True and "hack" not in p

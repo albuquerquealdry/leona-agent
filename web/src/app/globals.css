@@ -133,3 +133,53 @@ label.field{display:flex;flex-direction:column;gap:5px;font-size:.82rem;color:va
 @media(max-width:700px){.approval{grid-template-columns:1fr}}
 table.audit{width:100%;border-collapse:collapse;font-size:.86rem}table.audit th{text-align:left;color:var(--muted);font-weight:500;padding:6px 10px;border-bottom:1px solid var(--line)}
 table.audit td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+
+/* construtor de agentes */
+.tmpl-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.tmpl{display:flex;gap:10px;align-items:center;text-align:left;border:1px solid var(--line);background:var(--paper);color:var(--text);border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit}
+.tmpl:hover{background:var(--soft)}.tmpl.on{border-color:var(--strong);box-shadow:0 0 0 1px var(--strong)}
+.tmpl span{display:flex;flex-direction:column;gap:2px;min-width:0}.tmpl .muted{font-size:.8rem;line-height:1.35}
+.appearance{width:100%;border-top:1px solid var(--line);padding-top:10px}.appearance summary{cursor:pointer;font-weight:600;font-size:.88rem;color:var(--muted)}
+.appearance[open]{display:flex;flex-direction:column;gap:10px}
+.rules{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+.rule{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:.86rem;cursor:pointer;color:var(--text)}
+.rule input{width:auto;margin-top:3px}.rule.on{border-color:var(--muted);background:var(--soft)}
+.gen{margin-top:14px}.gen summary{cursor:pointer;color:var(--muted);font-size:.88rem}.gen textarea{margin-top:8px}
+/* seletor de ferramentas */
+.tpick{display:flex;flex-direction:column;gap:14px}.tpick-kind{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:6px}
+.tgrid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.tcard{border:1px solid var(--line);border-radius:10px;background:var(--paper);display:flex;flex-direction:column;transition:border-color .15s}
+.tcard.on{border-color:var(--strong)}
+.tcard-main{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;text-align:left;background:none;border:0;padding:12px;cursor:pointer;color:var(--text);font:inherit}
+.tglyph{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;margin-top:2px}
+.tcard-text{display:flex;flex-direction:column;gap:2px;min-width:0}.tcard-text .muted{font-size:.8rem;line-height:1.35}
+.switch{width:34px;height:20px;border-radius:99px;background:var(--line);position:relative;flex:none;transition:background .15s}
+.switch span{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--paper);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
+.switch.on{background:var(--strong)}.switch.on span{left:16px}
+.tcard-foot{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 12px 10px}
+.risk{font-size:.72rem;border-radius:99px;padding:1px 8px;border:1px solid var(--line);color:var(--muted)}.risk.external{background:var(--strong);color:var(--bg);border-color:var(--strong)}.risk.write{color:var(--text)}
+.mini-seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-left:auto}
+.mini-seg button{border:0;background:var(--paper);color:var(--muted);font:500 .74rem var(--sans);padding:2px 8px;cursor:pointer}.mini-seg button.on{background:var(--strong);color:var(--bg)}
+.tcard-cfg{display:flex;flex-direction:column;gap:6px;padding:0 12px 12px}.tcard-cfg select,.tcard-cfg input{font-size:.82rem;padding:5px 8px}
+.warn-line{font-size:.8rem;color:var(--muted)}
+
+/* quadro do gerente */
+.board-wrap{display:flex;flex-direction:column;gap:8px}.board{display:grid;gap:10px;overflow-x:auto}
+.bcol{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:8px;min-width:170px}
+.bcol-head{font-size:.78rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.bcard{border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);display:flex;flex-direction:column;gap:4px;font-size:.86rem}
+.bcard-top{display:flex;justify-content:space-between;align-items:center}.bcard-who{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:.8rem}
+.bcard details summary{cursor:pointer;color:var(--muted);font-size:.78rem}.bcard pre{white-space:pre-wrap;font:inherit;font-size:.78rem;margin:4px 0 0;max-height:220px;overflow:auto}
+/* editor de fluxo */
+.diagram .sel{fill:var(--soft);stroke:var(--strong);stroke-width:1.5}
+.fb{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;align-items:start}@media(max-width:900px){.fb{grid-template-columns:1fr}}
+.fb-list{display:flex;flex-direction:column;gap:8px}.fb-item{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:6px 8px;cursor:pointer}
+.fb-item span{display:flex;flex-direction:column}.fb-item .muted{font-size:.78rem}.fb-item.on{border-color:var(--strong);background:var(--soft)}
+.fb-move{flex-direction:row!important;gap:2px}.fb-move .btn{padding:0 6px}
+.fb-types{display:flex;flex-direction:column;gap:6px}
+.team{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.member{display:flex;gap:8px;align-items:center;text-align:left;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--paper);color:var(--text);cursor:pointer;font:inherit}
+.member span{display:flex;flex-direction:column;min-width:0}.member .muted{font-size:.76rem;line-height:1.3}.member.on{border-color:var(--strong);box-shadow:0 0 0 1px var(--strong)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;color:var(--muted);font:500 .92rem var(--sans);padding:8px 14px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--strong);border-bottom-color:var(--strong)}.tabs button:hover{color:var(--text)}

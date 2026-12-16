@@ -108,6 +108,7 @@ def run_dev(task: str, workdir: str = ".", max_iter: int | None = None, max_cost
               and (not need_sandbox or final.get("sandbox_ok")) and manager_ok)
     sha = ws.commit(f"leona {run_id}: {task[:60]}") if (final["tests_ok"] or (ok and not need_tests)) else ""
     result = {**base, "commit": sha, "ok": ok, "paused_at": "", "tests_ok": bool(final["tests_ok"]), "reviewer_approved": bool(final["approved"]),
+              "has_review": need_review, "has_tests": need_tests,
               "review": final["review"], "test_output": final["test_output"][-1500:], "diff_path": str(out / "diff.patch"),
               "files_changed": sorted({l[6:] for l in diff.splitlines() if l.startswith("+++ b/")})}
     (out / "resultado.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))

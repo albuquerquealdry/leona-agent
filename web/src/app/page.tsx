@@ -6,6 +6,7 @@ import { Cat } from "@/components/Cat";
 import { AgentCat, PageHead, StatusTag } from "@/components/ui";
 import { Chat } from "@/components/Chat";
 import { Approvals } from "@/components/Approvals";
+import { Board } from "@/components/Board";
 
 function NewTask({ flows, projects, onAdded }: { flows: FlowInfo[]; projects: Project[]; onAdded: () => void }) {
   const [task, setTask] = useState(""), [workdir, setWorkdir] = useState("examples/textutils"), [flow, setFlow] = useState("dev");
@@ -107,8 +108,8 @@ function JobRow({ job, agents, onChange }: { job: Job; agents: Record<string, Ag
         <div className="detail" onClick={(e) => e.stopPropagation()}>
           <div className="chips">
             {job.files.map((f) => <span className="tag mono line" key={f}>{f}</span>)}
-            {job.tests_ok !== null && <span className="tag">{job.tests_ok ? "✓ testes passando" : "✗ testes falhando"}</span>}
-            {job.review_ok !== null && <span className="tag">{job.review_ok ? "✓ reviewer aprovou" : "✗ reviewer não aprovou"}</span>}
+            {job.tests_ok !== null && job.tests_ok !== undefined && <span className="tag">{job.tests_ok ? "✓ testes passando" : "✗ testes falhando"}</span>}
+            {job.review_ok !== null && job.review_ok !== undefined && <span className="tag">{job.review_ok ? "✓ reviewer aprovou" : "✗ reviewer não aprovou"}</span>}
           </div>
           {job.error && <p className="muted" style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.error}</p>}
           {job.status === "awaiting_gate" && job.gate === "plan" && job.plan && <div className="card" style={{ background: "var(--paper)" }}><b>Plano proposto, para você aprovar</b><pre style={{ whiteSpace: "pre-wrap", font: "inherit", margin: "8px 0 0" }}>{job.plan}</pre></div>}
@@ -122,6 +123,7 @@ function JobRow({ job, agents, onChange }: { job: Job; agents: Record<string, Ag
           </div>
           {err && <div className="msg err">{err}</div>}
           <ReplyBox job={job} agents={agents} onDone={onChange} />
+          <Board jobId={job.id} live={job.status === "running"} agents={agents} />
           {job.run_id && (chat ? <Chat items={chat} agents={agents} /> : <p className="muted">carregando a conversa…</p>)}
         </div>
       )}

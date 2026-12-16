@@ -18,7 +18,14 @@ def build_context(task: str, status: str, summary: dict) -> str:
     if summary.get("sandbox_url"):
         parts.append(f"O app está no ar em {summary['sandbox_url']}")
     if "tests_ok" in summary and summary.get("paused_at", "") == "":
-        parts.append(f"Testes: {'passando' if summary['tests_ok'] else 'falhando'}; reviewer: {'aprovou' if summary.get('reviewer_approved') else 'não aprovou'}")
+        bits = []
+        if summary.get("has_tests", True):
+            bits.append(f"testes {'passando' if summary['tests_ok'] else 'falhando'}")
+        if summary.get("has_review", True):
+            bits.append(f"reviewer {'aprovou' if summary.get('reviewer_approved') else 'não aprovou'}")
+        else:
+            bits.append("este fluxo não tem revisor (não fale de revisor)")
+        parts.append("Resultado: " + "; ".join(bits))
     if summary.get("review"):
         parts.append(f"Parecer do reviewer:\n{summary['review'][:600]}")
     if summary.get("error"):

@@ -76,12 +76,17 @@ function Audit() {
 
 export default function Ferramentas() {
   const ag = useApi<Agent[]>("/api/agents");
+  const [tab, setTab] = useState<"conexoes" | "catalogo" | "auditoria">("catalogo");
   return (
     <div className="page">
       <PageHead title="Ferramentas" lead="O que os gatinhos podem fazer além de conversar. Cada ferramenta tem um risco, uma credencial guardada no cofre e uma permissão por gatinho: negar, perguntar ou permitir." cat={<Cat shape="pointy" pattern="stripes" accessory="magnifier" mood="think" size={64} className="alive" />} />
-      <Connections />
-      <Catalog agents={ag.data ?? []} />
-      <Audit />
+      <div className="tabs" role="tablist">
+        {([["catalogo", "Catálogo"], ["conexoes", "Conexões"], ["auditoria", "Auditoria"]] as const).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>))}
+      </div>
+      {tab === "conexoes" && <Connections />}
+      {tab === "catalogo" && <Catalog agents={ag.data ?? []} />}
+      {tab === "auditoria" && <Audit />}
     </div>
   );
 }

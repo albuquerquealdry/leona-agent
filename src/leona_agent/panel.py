@@ -27,7 +27,7 @@ CAT_ACCESSORIES = ["none", "glasses", "headphones", "magnifier", "monocle", "hat
 AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 _GW = GATEWAY_URL.rsplit("/v1", 1)[0]
 GATEWAY_DOWN = "O gateway (LiteLLM, porta 4000) não respondeu. Confira se o Docker está aberto e rode docker compose up -d na pasta infra/."
-AGENT_FIELDS = ["name", "model", "max_tokens", "temperature", "budget_usd", "daily_budget_usd", "role", "cat"]
+AGENT_FIELDS = ["name", "model", "max_tokens", "temperature", "budget_usd", "daily_budget_usd", "role", "cat", "profile"]
 
 
 def _gw(path: str, **params):
@@ -74,6 +74,25 @@ def list_agents() -> list[dict]:
     return out
 
 
+PROFILE_KEYS = {"template": str, "objective": str, "tone": str, "format": str, "rules": list, "extra": str, "manual": bool}
+
+
+def _profile(p) -> dict:
+    """Perfil de trabalho vindo do construtor de agentes: só campos conhecidos, com tamanho limitado."""
+    out = {}
+    for k, typ in PROFILE_KEYS.items():
+        v = (p or {}).get(k)
+        if v is None:
+            continue
+        if typ is list:
+            out[k] = [str(x)[:200] for x in v][:20]
+        elif typ is bool:
+            out[k] = bool(v)
+        else:
+            out[k] = str(v)[:2000]
+    return out
+
+
 def write_agent(name: str, data: dict, creating: bool) -> dict:
     path = AGENTS_DIR / f"{name}.md"
     if not AGENT_NAME.fullmatch(name):
@@ -97,7 +116,7 @@ def write_agent(name: str, data: dict, creating: bool) -> dict:
     meta = {"name": name, "model": data["model"], "max_tokens": int(data["max_tokens"]),
             "temperature": float(data["temperature"]), "budget_usd": float(data["budget_usd"]),
             "daily_budget_usd": float(data["daily_budget_usd"]), "role": str(data.get("role", ""))[:120],
-            "tools": [], "grants": grants, "cat": {"shape": cat.get("shape", "sitting"), "pattern": cat.get("pattern", "none"),
+            "tools": [], "profile": _profile(data.get("profile")), "grants": grants, "cat": {"shape": cat.get("shape", "sitting"), "pattern": cat.get("pattern", "none"),
                                     "accessory": cat.get("accessory", "none")}}
     path.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False, allow_unicode=True)}---\n{data['system'].strip()}\n")
     try:
@@ -153,8 +172,8 @@ def job_rows() -> list[dict]:
         d["suggestions"] = (s or {}).get("suggestions")
         d["progress"] = _progress(d["run_id"]) if d.get("status") == "running" else ""
         d["plan"] = (s or {}).get("plan", "") if d.get("status") == "awaiting_gate" else ""
-        d["tests_ok"] = s["tests_ok"] if s else None
-        d["review_ok"] = s["reviewer_approved"] if s else None
+        d["tests_ok"] = s["tests_ok"] if s and s.get("has_tests", True) else None
+        d["review_ok"] = s["reviewer_approved"] if s and s.get("has_review", True) else None   # fluxo sem revisor: não mostra selo de revisor
         rows.append(d)
     return rows[::-1]
 
@@ -343,12 +362,14 @@ def make_handler(port: int):
                 if m := re.fullmatch(r"/api/agents/([\w-]+)", route):
                     return self._send(200, write_agent(m[1], body, creating=False))
                 if route == "/api/flow/validate":
-                    f = parse_flow(body["raw"])
-                    return self._send(200, {"ok": True, "steps": yaml.safe_load(body["raw"]), "name": f.name})
+                    raw = body["raw"] if "raw" in body else yaml.safe_dump(body["doc"], sort_keys=False, allow_unicode=True)
+                    f = parse_flow(raw)
+                    return self._send(200, {"ok": True, "steps": yaml.safe_load(raw), "name": f.name, "raw": raw})
                 if route == "/api/flow":
-                    parse_flow(body["raw"])  # valida antes de gravar
-                    flow_path(str(body.get("name", "dev"))).write_text(body["raw"])
-                    return self._send(200, {"ok": True})
+                    raw = body["raw"] if "raw" in body else yaml.safe_dump(body["doc"], sort_keys=False, allow_unicode=True)
+                    parse_flow(raw)  # valida antes de gravar
+                    flow_path(str(body.get("name", "dev"))).write_text(raw)
+                    return self._send(200, {"ok": True, "raw": raw})
                 if route == "/api/flows":
                     name = str(body.get("name", ""))
                     path = flow_path(name)

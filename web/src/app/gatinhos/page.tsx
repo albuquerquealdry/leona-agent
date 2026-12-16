@@ -7,7 +7,7 @@ import { PageHead } from "@/components/ui";
 import { CatEditor } from "@/components/CatEditor";
 
 const BLANK: Agent = {
-  name: "", role: "", model: "", temperature: 0.2, max_tokens: 4000, budget_usd: 0.05, daily_budget_usd: 0.5, grants: [],
+  name: "", role: "", model: "", temperature: 0.2, max_tokens: 4000, budget_usd: 0.05, daily_budget_usd: 0.5, grants: [], profile: { template: "personalizado", tone: "direto", format: "resumo", rules: ["portugues"] },
   cat: { shape: "sitting", pattern: "none", accessory: "none" },
   system: "Você é um gatinho especialista em ...\n\nExplique aqui o que ele deve fazer, o formato da resposta e o que ele nunca deve fazer.",
 };

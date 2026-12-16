@@ -2,7 +2,7 @@ import type { Accessory, CatSpec, Pattern, Shape } from "@/components/Cat";
 
 export type Agent = {
   name: string; model: string; max_tokens: number; temperature: number; budget_usd: number; daily_budget_usd: number;
-  role: string; grants: Grant[]; cat: CatSpec; system: string;
+  role: string; grants: Grant[]; cat: CatSpec; system: string; profile: Profile;
 };
 export type Status = "queued" | "running" | "awaiting_gate" | "awaiting_approval" | "failed" | "rejected" | "pr_open" | "delivered";
 export type Gate = "plan" | "sandbox" | "deliver";
@@ -19,8 +19,9 @@ export type Cost = {
 };
 export type FlowInfo = { name: string; steps: number; ok: boolean; erro?: string };
 export type Step = {
-  type: "plan" | "code" | "tests" | "review" | "agent" | "harness" | "sandbox"; harness?: string; agent?: string; next?: string; on_pass?: string; on_fail?: string;
+  type: "plan" | "code" | "tests" | "review" | "agent" | "harness" | "sandbox" | "manager"; harness?: string; agent?: string; next?: string; on_pass?: string; on_fail?: string;
   on_approve?: string; on_reject?: string; verdict?: boolean; include?: string[]; output?: string; instruction?: string;
+  team?: string[]; max_rounds?: number; max_tasks?: number;
 };
 export type FlowYaml = { name?: string; start: string; limits?: { max_iterations?: number; max_cost_usd?: number; max_steps?: number }; steps: Record<string, Step> };
 export type FlowDoc = { name: string; raw: string; steps: FlowYaml };
@@ -43,3 +44,7 @@ export type ToolInfo = {
 export type Connection = { name: string; type: string; hint: string; note: string; created: string };
 export type Approval = { id: number; ts: string; run_id: string; agent: string; tool: string; label: string; risk: string; args: Record<string, unknown>; connection: string | null; job: number | null; project: string | null };
 export type AuditRow = { id: number; ts: string; run_id: string; agent: string; tool: string; args: string; decision: string; status: string; summary: string; ms: number };
+
+export type Profile = { template?: string; objective?: string; tone?: string; format?: string; rules?: string[]; extra?: string; manual?: boolean };
+export type BoardTask = { num: number; title: string; description: string; assignee: string; status: "todo" | "doing" | "review" | "done" | "blocked";
+  depends_on: number[]; result: string; feedback: string; attempts: number };

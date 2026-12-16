@@ -212,3 +212,10 @@ def test_orcamento_esgotado_e_erro_de_cliente_nao_sao_repetidos(monkeypatch, sem
     with pytest.raises(APIStatusError):
         llm._create(load_agent("planner"))
     assert c2.chamadas == 1
+
+
+def test_concierge_nao_fala_de_revisor_quando_o_fluxo_nao_tem():
+    ctx = suggest.build_context("x", "awaiting_approval", {"tests_ok": True, "reviewer_approved": False, "has_review": False, "paused_at": ""})
+    assert "não aprovou" not in ctx and "não tem revisor" in ctx
+    ctx2 = suggest.build_context("x", "awaiting_approval", {"tests_ok": True, "reviewer_approved": False, "paused_at": ""})
+    assert "reviewer não aprovou" in ctx2

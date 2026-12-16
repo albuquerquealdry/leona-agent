@@ -20,6 +20,7 @@ class Agent:
     role: str = ""                    # uma frase: o que este gatinho faz
     tools: list = field(default_factory=list)   # ferramentas permitidas (vazio = só conversa)
     cat: dict = field(default_factory=dict)     # aparência no painel: color, accessory, stripes
+    profile: dict = field(default_factory=dict) # como ele trabalha, montado por cliques no painel (objetivo, tom, formato, regras...)
     grants: list = field(default_factory=list)  # permissões: [{tool, policy: allow|ask|deny, connection, scope, limit_per_job}]
 
 
