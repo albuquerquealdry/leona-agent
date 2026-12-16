@@ -1,0 +1,36 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Cat } from "./Cat";
+import { useApi } from "@/lib/api";
+
+const icon = (d: string) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
+const NAV = [
+  { href: "/", label: "Tarefas", d: "M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" },
+  { href: "/custo/", label: "Custo", d: "M12 3v18M16.5 7.5C15.8 6.4 14.1 6 12 6c-2.2 0-4 1-4 2.6 0 3.4 8.5 1.4 8.5 5C16.5 15.2 14.5 16 12 16c-2.2 0-4-.5-4.7-1.8" },
+  { href: "/gatinhos/", label: "Gatinhos", d: "M5 11c0-3.4 2.7-6 7-6s7 2.6 7 6v3c0 2.8-3 5-7 5s-7-2.2-7-5zM5 8 4 4l4 2M19 8l1-4-4 2M9.5 12v1M14.5 12v1" },
+  { href: "/fluxos/", label: "Fluxos", d: "M6 4v8a4 4 0 0 0 4 4h4M6 4a2 2 0 1 0 0 .01M18 16a2 2 0 1 0 0 .01M6 12h6" },
+];
+
+export function Shell({ children }: { children: React.ReactNode }) {
+  const path = usePathname() || "/";
+  const git = useApi<string[]>("/api/git", 20000).data ?? [];
+  const on = (href: string) => (href === "/" ? path === "/" : path.startsWith(href.replace(/\/$/, "")));
+  return (
+    <div className="app">
+      <aside className="side">
+        <div className="brand"><Cat shape="sitting" pattern="stripes" accessory="bow" mood="happy" size={34} /><div>Leona Agent<small>agentes de desenvolvimento</small></div></div>
+        {NAV.map((n) => <Link key={n.href} href={n.href} className={`nav ${on(n.href) ? "on" : ""}`}>{icon(n.d)}{n.label}</Link>)}
+        <div className="grow" />
+      </aside>
+      <main style={{ minWidth: 0 }}>
+        {git.length > 0 && (
+          <div className="page" style={{ paddingBottom: 0, paddingTop: 22, gap: 0 }}>
+            <div className="callout"><span className="ic">i</span><span>Há arquivos de agentes ou fluxos alterados que ainda não foram commitados: <span className="mono">{git.join(", ")}</span>. Peça o commit ao Claude ou rode git commit e git push.</span></div>
+          </div>
+        )}
+        {children}
+      </main>
+    </div>
+  );
+}

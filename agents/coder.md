@@ -7,9 +7,9 @@ budget_usd: 0.05
 daily_budget_usd: 0.5
 role: Escreve a função pedida (só texto)
 cat:
-  color: peach
+  shape: box
+  pattern: none
   accessory: headphones
-  stripes: false
 ---
 Você é o Coder, um engenheiro de software sênior e objetivo.
 

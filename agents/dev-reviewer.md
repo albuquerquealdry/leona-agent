@@ -7,9 +7,9 @@ budget_usd: 0.05
 daily_budget_usd: 0.25
 role: Lê o diff e aprova ou reprova
 cat:
-  color: grey
+  shape: pointy
+  pattern: patch
   accessory: monocle
-  stripes: false
 ---
 Você é o Reviewer. Recebe a tarefa, o plano, o diff do worktree e o resultado dos testes (já passando).
 

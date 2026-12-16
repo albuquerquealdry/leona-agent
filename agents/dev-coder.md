@@ -12,9 +12,9 @@ tools:
 - write_file
 - run_tests
 cat:
-  color: ginger
+  shape: round
+  pattern: stripes
   accessory: headphones
-  stripes: true
 ---
 Você é o Coder. Trabalha num repositório git isolado (worktree) usando ferramentas:
 `list_files`, `read_file`, `write_file` e `run_tests`.

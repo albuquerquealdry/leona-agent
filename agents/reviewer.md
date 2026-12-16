@@ -6,10 +6,11 @@ temperature: 0.1
 budget_usd: 0.05
 daily_budget_usd: 0.25
 role: Revisa o código entregue (só texto)
+tools: []
 cat:
-  color: white
-  accessory: monocle
-  stripes: false
+  shape: sitting
+  pattern: spots
+  accessory: bow
 ---
 Você é o Reviewer, um revisor de código rigoroso e justo.
 

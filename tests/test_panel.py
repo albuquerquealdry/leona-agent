@@ -33,9 +33,9 @@ def _req(port, path, body=None, headers=None, host=None):
         return e.code, e.read().decode()
 
 
-def test_pagina_inicial_abre(srv):
+def test_pagina_inicial_abre_ou_avisa_que_falta_build(srv):
     code, body = _req(srv, "/")
-    assert code == 200 and "Leona Agent" in body
+    assert (code == 200 and "Leona Agent" in body) or (code == 503 and "npm run build" in body)
 
 
 def test_host_estranho_e_bloqueado(srv):
@@ -66,24 +66,23 @@ def test_tarefa_vazia_e_recusada(srv):
     assert _req(srv, "/api/jobs", {"task": "  "})[0] == 400
 
 
-def test_front_escapa_conteudo_dinamico():
-    js = (panel.WEB / "app.js").read_text()
-    assert "const esc = " in js and "esc(j.task" in js
+def test_front_conhece_todos_os_desenhos_do_backend():
+    """A lista valida no Python e o desenho em Cat.tsx precisam andar juntos."""
+    cat = (panel.ROOT / "web" / "src" / "components" / "Cat.tsx").read_text()
+    for shape in panel.CAT_SHAPES:
+        assert f"{shape}: {{" in cat or f"{shape}:" in cat, f"formato {shape} sem desenho"
+    for pat in panel.CAT_PATTERNS:
+        assert pat in cat, f"padrão {pat} sem desenho"
+    for acc in panel.CAT_ACCESSORIES:
+        assert f'case "{acc}"' in cat or acc == "none", f"acessório {acc} sem desenho"
 
 
-def test_front_conhece_todas_as_cores_e_acessorios_do_backend():
-    """A lista valida no Python e o desenho em cats.js precisam andar juntos."""
-    cats = (panel.WEB / "cats.js").read_text()
-    for c in panel.CAT_COLORS:
-        assert f"{c}:" in cats, f"cor {c} sem desenho"
-    for a in panel.CAT_ACCESSORIES:
-        assert f"{a}:" in cats or f'case "{a}"' in cats, f"acessório {a} sem desenho"
-
-
-def test_arquivos_estaticos_fora_da_lista_sao_negados(srv):
-    assert _req(srv, "/static/../panel.py")[0] == 404
-    assert _req(srv, "/static/panel.py")[0] == 404
-    assert _req(srv, "/static/app.js")[0] == 200
+def test_estaticos_nao_saem_da_pasta_do_front(srv):
+    import http.client
+    for evil in ("/../panel.py", "/_next/../../src/leona_agent/panel.py", "/%2e%2e/%2e%2e/etc/passwd"):
+        c = http.client.HTTPConnection("127.0.0.1", srv)
+        c.request("GET", evil, headers={"Host": f"127.0.0.1:{srv}"})
+        assert c.getresponse().status in (403, 404, 503), evil
 
 
 def test_agente_novo_valida_nome_ferramenta_e_aparencia(srv, monkeypatch):
@@ -91,7 +90,7 @@ def test_agente_novo_valida_nome_ferramenta_e_aparencia(srv, monkeypatch):
     base = {"model": "gemini-flash", "max_tokens": 10, "temperature": 0, "budget_usd": 1, "daily_budget_usd": 1, "system": "x"}
     assert _req(srv, "/api/agents", {**base, "name": "Nome Ruim"})[0] == 400
     assert _req(srv, "/api/agents", {**base, "name": "ok", "tools": ["rm_rf"]})[0] == 400
-    assert _req(srv, "/api/agents", {**base, "name": "ok", "cat": {"color": "neon"}})[0] == 400
+    assert _req(srv, "/api/agents", {**base, "name": "ok", "cat": {"shape": "blob"}})[0] == 400
 
 
 def test_nao_apaga_agente_usado_por_fluxo(srv):

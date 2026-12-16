@@ -15,7 +15,8 @@ uv run leona add "tarefa" --workdir examples/textutils      # fase 4: põe na fi
 uv run leona serve                                           # worker em segundo plano (ou scripts/install-service.sh)
 uv run leona jobs                                            # estado dos jobs
 uv run leona approve 1                                       # aprova: envia a branch e abre o PR
-uv run leona panel                                            # fase 5: caderno dos gatinhos em http://localhost:8088 (crie agentes e fluxos por lá)
+uv run leona panel                                            # fase 5: painel em http://localhost:8088 (crie agentes e fluxos por lá)
+scripts/build-web.sh                                         # gera o front Next.js (uma vez, ou depois de mexer em web/)
 uv run leona keys sync                                       # chaves virtuais com budget diário por agente
 uv run leona flow check                                      # valida flows/dev.yaml
 uv run pytest                                                # testes sem chamar modelo

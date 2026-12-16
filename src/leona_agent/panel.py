@@ -20,12 +20,13 @@ from .config import AGENTS_DIR, GATEWAY_KEY, GATEWAY_URL, ROOT, RUNS_DIR
 from .flow import FLOW_NAME, flow_path, list_flows, load_flow, parse_flow
 from .queue import Queue
 
-WEB = Path(__file__).parent / "web"
-STATIC = {"index.html": "text/html", "style.css": "text/css", "cats.js": "text/javascript", "app.js": "text/javascript"}
-CAT_COLORS = ["peach", "ginger", "grey", "white", "black", "cream", "lilac", "mint", "sky"]
+WEB = ROOT / "web" / "out"   # gerado por `npm run build` em web/ (Next.js, export estático)
+CAT_SHAPES = ["sitting", "round", "box", "pointy"]
+CAT_PATTERNS = ["none", "spots", "stripes", "patch"]
 CAT_ACCESSORIES = ["none", "glasses", "headphones", "magnifier", "monocle", "hat", "bow", "scarf", "bell", "star"]
 AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 _GW = GATEWAY_URL.rsplit("/v1", 1)[0]
+GATEWAY_DOWN = "O gateway (LiteLLM, porta 4000) não respondeu. Confira se o Docker está aberto e rode docker compose up -d na pasta infra/."
 AGENT_FIELDS = ["name", "model", "max_tokens", "temperature", "budget_usd", "daily_budget_usd", "role", "tools", "cat"]
 
 
@@ -87,15 +88,16 @@ def write_agent(name: str, data: dict, creating: bool) -> dict:
     if any(t not in TOOL_NAMES for t in tools):
         raise ValueError(f"ferramenta inválida (use {', '.join(TOOL_NAMES)})")
     cat = data.get("cat") or {}
-    if cat.get("color", "peach") not in CAT_COLORS or cat.get("accessory", "none") not in CAT_ACCESSORIES:
+    if (cat.get("shape", "sitting") not in CAT_SHAPES or cat.get("pattern", "none") not in CAT_PATTERNS
+            or cat.get("accessory", "none") not in CAT_ACCESSORIES):
         raise ValueError("aparência inválida")
     if not str(data.get("system", "")).strip():
         raise ValueError("o prompt não pode ficar vazio")
     meta = {"name": name, "model": data["model"], "max_tokens": int(data["max_tokens"]),
             "temperature": float(data["temperature"]), "budget_usd": float(data["budget_usd"]),
             "daily_budget_usd": float(data["daily_budget_usd"]), "role": str(data.get("role", ""))[:120],
-            "tools": tools, "cat": {"color": cat.get("color", "peach"), "accessory": cat.get("accessory", "none"),
-                                    "stripes": bool(cat.get("stripes", False))}}
+            "tools": tools, "cat": {"shape": cat.get("shape", "sitting"), "pattern": cat.get("pattern", "none"),
+                                    "accessory": cat.get("accessory", "none")}}
     path.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False, allow_unicode=True)}---\n{data['system'].strip()}\n")
     try:
         k = keys.load_keys()
@@ -205,6 +207,26 @@ def make_handler(port: int):
             self.end_headers()
             self.wfile.write(data)
 
+        def _static(self, route: str):
+            """Serve web/out: /custo/ -> custo/index.html. Nunca sai da pasta (resolve + relative_to)."""
+            import mimetypes
+            if not WEB.exists():
+                return self._send(503, "Front não gerado. Rode: cd web && npm install && npm run build", "text/plain")
+            rel = route.lstrip("/")
+            target = (WEB / rel).resolve()
+            try:
+                target.relative_to(WEB.resolve())
+            except ValueError:
+                return self._send(404, {"erro": "não encontrado"})
+            if target.is_dir():
+                target = target / "index.html"
+            if not target.is_file() and (WEB / (rel + ".html")).is_file():
+                target = WEB / (rel + ".html")
+            if not target.is_file():
+                return self._send(404, (WEB / "404.html").read_bytes() if (WEB / "404.html").exists() else "não encontrado", "text/html")
+            ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+            return self._send(200, target.read_bytes(), ctype)
+
         def _guard(self) -> bool:
             if self.headers.get("Host") not in allowed_hosts:
                 self._send(403, {"erro": "host não permitido"})
@@ -218,24 +240,21 @@ def make_handler(port: int):
                 from urllib.parse import parse_qs, urlparse
                 u = urlparse(self.path)
                 route, qs = u.path, parse_qs(u.query)
-                if route == "/":
-                    route = "/static/index.html"
-                if route.startswith("/static/"):
-                    fname = route[len("/static/"):]
-                    if fname not in STATIC:
-                        return self._send(404, {"erro": "não encontrado"})
-                    return self._send(200, (WEB / fname).read_bytes(), STATIC[fname])
+                if not route.startswith("/api/"):
+                    return self._static(route)
                 if m := re.fullmatch(r"/api/jobs/(\d+)/chat", route):
                     return self._send(200, job_chat(int(m[1])))
                 routes = {"/api/jobs": job_rows, "/api/cost": cost_report, "/api/agents": list_agents, "/api/models": models,
                           "/api/git": git_pending, "/api/flows": flows_overview,
-                          "/api/meta": lambda: {"colors": CAT_COLORS, "accessories": CAT_ACCESSORIES, "tools": TOOL_NAMES},
+                          "/api/meta": lambda: {"shapes": CAT_SHAPES, "patterns": CAT_PATTERNS, "accessories": CAT_ACCESSORIES, "tools": TOOL_NAMES},
                           "/api/flow": lambda: flow_detail((qs.get("name") or ["dev"])[0])}
                 if route in routes:
                     return self._send(200, routes[route]())
                 self._send(404, {"erro": "não encontrado"})
             except (ValueError, FileNotFoundError) as e:
                 self._send(400, {"erro": str(e)})
+            except requests.RequestException:
+                self._send(502, {"erro": GATEWAY_DOWN})
             except Exception as e:  # noqa: BLE001
                 self._send(500, {"erro": f"{type(e).__name__}: {e}"})
 
@@ -285,6 +304,8 @@ def make_handler(port: int):
                 self._send(404, {"erro": "não encontrado"})
             except (ValueError, KeyError, FileNotFoundError) as e:
                 self._send(400, {"erro": str(e)})
+            except requests.RequestException:
+                self._send(502, {"erro": GATEWAY_DOWN})
             except Exception as e:  # noqa: BLE001
                 self._send(500, {"erro": f"{type(e).__name__}: {e}"})
 
