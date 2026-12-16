@@ -5,13 +5,16 @@
 import argparse
 import json
 import secrets
+import subprocess
 import sys
 from datetime import datetime
 
 from .config import LANGFUSE_URL, ROOT, RUNS_DIR
-from .dev import build_dev_graph
+from . import github
 from .graph import build_graph
-from .workspace import Workspace
+from .queue import Queue
+from .runner import run_dev
+from .worker import intake_issues, process_one, serve
 
 
 def run(task: str, max_iter: int, max_cost: float) -> int:
@@ -43,39 +46,68 @@ def run(task: str, max_iter: int, max_cost: float) -> int:
 
 
 def dev(task: str, workdir: str, max_iter: int, max_cost: float) -> int:
-    run_id = datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
-    ws = Workspace(ROOT, run_id, workdir)
-    ws.create()
-    print(f"run {run_id} | worktree {ws.root} | branch {ws.branch}\n")
-    final = {}
-    for update in build_dev_graph(ws).stream(
-        {"run_id": run_id, "task": task, "plan": "", "tests_ok": False, "test_output": "", "review": "",
-         "approved": False, "iteration": 0, "max_iterations": max_iter, "max_cost_usd": max_cost,
-         "cost_usd": 0.0, "cost_by_agent": {}, "transcript": []},
-        stream_mode="values",
-    ):
-        final = update
-        if final["transcript"]:
-            t = final["transcript"][-1]
-            extra = f"  {t['text'][:70]!r}" if t["agent"] == "tester" else ""
-            print(f"[{t['step']}] {t['agent']:<12} {t['tokens_in']}→{t['tokens_out']} tokens  US$ {t['cost_usd']:.6f}{extra}")
-
-    out = RUNS_DIR / run_id
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "transcript.json").write_text(json.dumps(final["transcript"], ensure_ascii=False, indent=2))
-    (out / "diff.patch").write_text(ws.diff())
-    sha = ws.commit(f"leona {run_id}: {task[:60]}") if final["tests_ok"] else ""
-    ok = final["tests_ok"] and final["approved"]
-    status = "APROVADO" if ok else ("TESTES PASSAM, REVIEWER NÃO APROVOU" if final["tests_ok"] else "TESTES FALHANDO (limite atingido)")
-    print(f"\n{status} em {final['iteration']} iteração(ões) | custo total US$ {final['cost_usd']:.6f}")
-    for name, cost in final["cost_by_agent"].items():
+    res = run_dev(task, workdir, max_iter, max_cost)
+    ok = res["ok"]
+    status = "APROVADO" if ok else ("TESTES PASSAM, REVIEWER NÃO APROVOU" if res["tests_ok"] else "TESTES FALHANDO (limite atingido)")
+    print(f"\n{status} em {res['iterations']} iteração(ões) | custo total US$ {res['cost_usd']:.6f}")
+    for name, cost in res["cost_by_agent"].items():
         print(f"  {name:<12} US$ {cost:.6f}")
-    print(f"\nbranch:   {ws.branch}" + (f" (commit {sha})" if sha else " (sem commit)"))
-    print(f"diff:     {out / 'diff.patch'}")
-    print(f"conversa: {out / 'transcript.json'}")
-    print(f"trace:    {LANGFUSE_URL}  (sessão {run_id})")
-    print(f"descartar: git worktree remove --force {ws.root} && git branch -D {ws.branch}")
+    print(f"\nbranch:   {res['branch']}" + (f" (commit {res['commit']})" if res["commit"] else " (sem commit)"))
+    print(f"diff:     {res['diff_path']}")
+    print(f"trace:    {res['trace']}")
+    print(f"descartar: git worktree remove --force {res['worktree']} && git branch -D {res['branch']}")
     return 0 if ok else 1
+
+
+def _show(row) -> None:
+    print(f"#{row['id']:<3} {row['status']:<18} {row['source']:<10} US$ {row['cost_usd']:.4f}  {row['task'].splitlines()[0][:60]}")
+
+
+def jobs_cmd(args) -> int:
+    q = Queue()
+    if args.job_id:
+        row = q.get(args.job_id)
+        _show(row)
+        s = json.loads(row["summary"]) if row["summary"] else None
+        if row["error"]:
+            print(f"  erro: {row['error']}")
+        if s:
+            print(f"  branch: {s['branch']} | arquivos: {', '.join(s['files_changed'])}\n  testes: {'ok' if s['tests_ok'] else 'falhando'} | reviewer: {'aprovou' if s['reviewer_approved'] else 'não aprovou'}\n  diff: {s['diff_path']}")
+        if row["pr_url"]:
+            print(f"  PR: {row['pr_url']}")
+        return 0
+    for row in q.list(args.status):
+        _show(row)
+    return 0
+
+
+def approve_cmd(job_id: int) -> int:
+    q = Queue()
+    job = q.get(job_id)
+    if job["status"] != "awaiting_approval":
+        print(f"job {job_id} está '{job['status']}', só dá para aprovar 'awaiting_approval'")
+        return 1
+    summary = json.loads(job["summary"])
+    print(f"Publicando {summary['branch']} ({', '.join(summary['files_changed'])}) ...")
+    url = github.publish(job, summary)
+    q.update(job_id, status="pr_open", pr_url=url)
+    print(f"pronto: {url}")
+    return 0
+
+
+def reject_cmd(job_id: int) -> int:
+    q = Queue()
+    job = q.get(job_id)
+    if job["status"] not in ("awaiting_approval", "failed"):
+        print(f"job {job_id} está '{job['status']}'")
+        return 1
+    if job["summary"]:
+        s = json.loads(job["summary"])
+        subprocess.run(["git", "worktree", "remove", "--force", s["worktree"]], cwd=ROOT, capture_output=True)
+        subprocess.run(["git", "branch", "-D", s["branch"]], cwd=ROOT, capture_output=True)
+    q.update(job_id, status="rejected")
+    print(f"job {job_id} descartado (worktree e branch removidos)")
+    return 0
 
 
 def main() -> None:
@@ -90,7 +122,30 @@ def main() -> None:
     d.add_argument("--workdir", default=".", help="pasta do projeto dentro do repo (onde rodam os testes)")
     d.add_argument("--max-iter", type=int, default=4)
     d.add_argument("--max-cost", type=float, default=0.30)
+    a = sub.add_parser("add", help="põe uma tarefa na fila")
+    a.add_argument("task")
+    a.add_argument("--workdir", default=".")
+    j = sub.add_parser("jobs", help="lista os jobs (ou detalha um)")
+    j.add_argument("job_id", type=int, nargs="?")
+    j.add_argument("--status", choices=["queued", "running", "awaiting_approval", "failed", "rejected", "pr_open"])
+    w = sub.add_parser("serve", help="worker: busca issues e executa a fila em segundo plano")
+    w.add_argument("--interval", type=int, default=30)
+    w.add_argument("--once", action="store_true", help="processa a fila uma vez e sai")
+    sub.add_parser("approve", help="aprova: envia a branch e abre o PR").add_argument("job_id", type=int)
+    sub.add_parser("reject", help="descarta o job, o worktree e a branch").add_argument("job_id", type=int)
     args = p.parse_args()
+    if args.cmd == "add":
+        print(f"job {Queue().add(args.task, args.workdir)} na fila")
+        sys.exit(0)
+    if args.cmd == "jobs":
+        sys.exit(jobs_cmd(args))
+    if args.cmd == "serve":
+        serve(Queue(), args.interval, args.once)
+        sys.exit(0)
+    if args.cmd == "approve":
+        sys.exit(approve_cmd(args.job_id))
+    if args.cmd == "reject":
+        sys.exit(reject_cmd(args.job_id))
     if args.cmd == "dev":
         sys.exit(dev(args.task, args.workdir, args.max_iter, args.max_cost))
     sys.exit(run(args.task, args.max_iter, args.max_cost))

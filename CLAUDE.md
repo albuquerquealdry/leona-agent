@@ -27,6 +27,8 @@ PT-BR, casual. O dono quer entender cada passo: explicar o conceito antes de exe
 - `src/leona_agent/` loader de agentes, cliente do gateway, grafo LangGraph e CLI (`uv run leona run "tarefa"`)
 - `src/leona_agent/workspace.py` worktree git isolado + ferramentas do modelo (só ler/escrever no worktree e `run_tests`; nunca comando livre)
 - `src/leona_agent/dev.py` grafo Planner, Coder, Tester (pytest), Reviewer
+- `src/leona_agent/{queue,worker,runner,github,notify}.py` fila SQLite, worker, execução de rodada, integração GitHub e avisos
+- `infra/launchd/` e `scripts/install-service.sh` serviço do worker no macOS
 - `examples/` projetos-alvo para os agentes trabalharem
 - `tests/` testes sem chamar modelo (`uv run pytest`)
 - `runs/` saída de cada rodada (ignorado pelo git). Cada `leona dev` também cria a branch local `leona/<id>`, que não é enviada ao remoto; descartar com o comando impresso no fim da rodada.

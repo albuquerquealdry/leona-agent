@@ -11,6 +11,10 @@ Fluxo de desenvolvimento assíncrono com agentes de IA (multi-provider, A2A, cus
 ./scripts/gen-env.sh && (cd infra && docker compose up -d)   # fase 1: gateway e rastreio
 uv run leona run "Escreva uma função slugify(texto)..."      # fase 2: Coder <-> Reviewer
 uv run leona dev "tarefa" --workdir examples/textutils      # fase 3: worktree + testes de verdade
+uv run leona add "tarefa" --workdir examples/textutils      # fase 4: põe na fila
+uv run leona serve                                           # worker em segundo plano (ou scripts/install-service.sh)
+uv run leona jobs                                            # estado dos jobs
+uv run leona approve 1                                       # aprova: envia a branch e abre o PR
 uv run pytest                                                # testes sem chamar modelo
 ```
 

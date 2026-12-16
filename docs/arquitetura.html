@@ -236,10 +236,10 @@ a { color: var(--accent); }
           <p class="done">Pronto quando: dou uma tarefa pequena e vejo os dois agentes iterando e o custo da rodada.</p>
         </div>
       </li>
-      <li class="phase now">
+      <li class="phase">
         <div class="badge">3</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Agentes de código reais</h3><span class="tag">no ar</span></div>
+          <div class="phase-head"><h3>Agentes de código reais</h3><span class="tag">concluída</span></div>
           <ul>
             <li>Cada tarefa roda num git worktree próprio, em branch <code>leona/&lt;id&gt;</code>. O <code>main</code> nunca é tocado.</li>
             <li>Planner, Coder (com ferramentas restritas ao worktree), Tester (pytest de verdade, sem modelo) e Reviewer no mesmo grafo. Rodar: <code>uv run leona dev "tarefa" --workdir pasta</code>.</li>
@@ -248,14 +248,14 @@ a { color: var(--accent); }
           <p class="done">Pronto quando: uma tarefa simples vira um diff com testes passando, sem eu tocar no código.</p>
         </div>
       </li>
-      <li class="phase">
+      <li class="phase now">
         <div class="badge">4</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Do ticket ao PR</h3><span class="tag next">próxima</span></div>
+          <div class="phase-head"><h3>Do ticket ao PR</h3><span class="tag">no ar, falta o gh</span></div>
           <ul>
-            <li>Gatilho por webhook (issue do GitHub ou ticket do Jira).</li>
-            <li>Fila de jobs, execução em segundo plano, pausa para minha aprovação.</li>
-            <li>Notificação no Telegram ou Slack e abertura automática do PR.</li>
+            <li>Gatilho: <code>leona add "tarefa"</code> hoje; issues do GitHub com label <code>leona</code> (só as do dono do repo) assim que o <code>gh</code> estiver instalado. Por polling, sem expor porta.</li>
+            <li>Fila em SQLite, worker (<code>leona serve</code>) que roda jobs em segundo plano e para em <code>awaiting_approval</code>. Serviço launchd pronto em <code>scripts/install-service.sh</code>.</li>
+            <li>Aviso por notificação do macOS. <code>leona approve N</code> envia a branch e abre o PR (ou devolve o link de comparação sem o <code>gh</code>); <code>leona reject N</code> descarta tudo.</li>
           </ul>
           <p class="done">Pronto quando: abro uma issue, vou fazer outra coisa e recebo um PR com resumo e custo.</p>
         </div>
