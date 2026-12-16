@@ -42,5 +42,7 @@ openhands-docker:
     npm_config_https_proxy: "http://egress:8888"
     OPENHANDS_SUPPRESS_BANNER: "1"
   timeout: 1200
-  fail_patterns: ['"code": "[A-Za-z]*Error', 'Traceback \(most recent call last\)']
+  # Só o erro do PRÓPRIO OpenHands (JSON de topo). "Traceback" não entra: com terminal, o agente vê tracebacks dos
+  # comandos que roda (pip, pytest) e se recupera; isso não é falha do harness.
+  fail_patterns: ['^\{"source": "environment", "code": "[A-Za-z]*Error']
   install_hint: "scripts/build-openhands.sh   (e cd infra && docker compose up -d egress litellm)"

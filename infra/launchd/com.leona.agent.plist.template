@@ -6,7 +6,8 @@
   <key>ProgramArguments</key>
   <array>
     <!-- o binário do venv direto: `uv run` segura a trava do cache do uv enquanto vive e trava outros comandos uv -->
-    <string>@ROOT@/.venv/bin/leona</string><string>serve</string><string>--interval</string><string>30</string>
+    <!-- caffeinate -i: o Mac não dorme enquanto o worker vive (dormir congela o OpenHands no meio da tarefa) -->
+    <string>/usr/bin/caffeinate</string><string>-i</string><string>@ROOT@/.venv/bin/leona</string><string>serve</string><string>--interval</string><string>30</string>
   </array>
   <key>WorkingDirectory</key><string>@ROOT@</string>
   <key>EnvironmentVariables</key>

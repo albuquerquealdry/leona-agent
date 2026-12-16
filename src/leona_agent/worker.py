@@ -1,8 +1,10 @@
 """Worker: busca issues, executa jobs em segundo plano e para na aprovação humana."""
 import json
+import re
 import time
 import traceback
 
+from . import harness
 from . import actions, github, keys, projects, suggest
 from .notify import notify
 from .queue import Queue
@@ -13,7 +15,12 @@ def explain(e: Exception) -> str:
     """Mensagem humana para os erros que mais aparecem; o texto técnico vai junto, curto."""
     raw = f"{type(e).__name__}: {e}"
     low = raw.lower()
-    if "serviceunavailable" in low or "503" in low or "high demand" in low:
+    if "exceeded your current quota" in low or "resource_exhausted" in low or "free_tier" in low:
+        m = re.search(r"retry in (\d+)h(\d+)m", raw)
+        when = f" Ela volta em cerca de {m[1]}h{m[2]}min." if m else ""
+        why = ("Acabou a cota do provedor do modelo (no plano gratuito do Gemini são poucas chamadas por dia, e o OpenHands usa muitas)."
+               f"{when} Para não depender disso: ative o faturamento da chave ou adicione outro provedor.")
+    elif "serviceunavailable" in low or "503" in low or "high demand" in low:
         why = "O modelo do Gemini está sobrecarregado (503). Já tentei algumas vezes sozinho. Clique em 'Tentar de novo' em instantes."
     elif "not authorized to call" in low:
         why = "A chave do gatinho não tem permissão para o modelo de reserva. Rode: leona keys sync."
@@ -88,6 +95,9 @@ def serve(q: Queue, interval: int = 30, once: bool = False) -> None:
     n = q.recover_interrupted()
     if n:
         print(f"{n} job(s) interrompido(s) voltaram para a fila", flush=True)
+    gone = harness.cleanup_orphans()   # containers de harness de um worker que caiu: o job deles recomeça do zero
+    if gone:
+        print(f"{gone} container(s) órfão(s) de harness derrubado(s)", flush=True)
     while True:
         try:
             new = intake_issues(q)

@@ -1,0 +1,594 @@
+<title>Escritório dos Gatos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: uma coluna de leitura estilo Notion; a Sala abre em duas colunas (cena + reunião | quadro e computadores). */
+:root{
+  --bg:#fbfbfa; --paper:#ffffff; --ink:#2f2e2b; --muted:#77756f; --faint:#a9a7a0; --line:#e8e7e3; --hover:#f2f1ee; --soft:#f6f5f2;
+  --ok:#2f6b4f; --warn:#8a5a12; --stop:#9b2c2c;
+  --sans:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#191918; --paper:#222220; --ink:#e9e7e2; --muted:#9d9a93; --faint:#6d6b66; --line:#33322f; --hover:#2a2a27; --soft:#1f1f1d;
+  --ok:#7cc4a0; --warn:#e0b066; --stop:#ef8f8f; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#191918; --paper:#222220; --ink:#e9e7e2; --muted:#9d9a93; --faint:#6d6b66; --line:#33322f; --hover:#2a2a27; --soft:#1f1f1d;
+  --ok:#7cc4a0; --warn:#e0b066; --stop:#ef8f8f; color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+button,input,textarea,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:6px}
+.wrap{max-width:1120px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 64px}
+
+/* topo */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--bg);border-bottom:1px solid var(--line)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:21;background:var(--bg)}
+.top .wrap{display:flex;align-items:center;gap:18px;padding-block:10px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600}
+.brand .cat{width:30px;height:31px}
+nav{display:flex;gap:2px;flex-wrap:wrap}
+nav a{color:var(--muted);text-decoration:none;padding:5px 10px;border-radius:6px;font-size:.92rem}
+nav a:hover{background:var(--hover);color:var(--ink)}
+nav a[aria-current="page"]{color:var(--ink);background:var(--hover);font-weight:500}
+.spend{margin-left:auto;font-size:.85rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.proto{font-size:.78rem;color:var(--muted);border:1px dashed var(--line);border-radius:999px;padding:2px 10px}
+
+h1{font-size:1.9rem;line-height:1.2;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h2{font-size:1.05rem;margin:0;letter-spacing:-.005em}
+.eyebrow{font-size:.74rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:500}
+.muted{color:var(--muted)} .mono{font-family:var(--mono);font-size:.84em}
+.btn{border:1px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:8px;padding:8px 14px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.btn:hover{opacity:.88}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn.ghost:hover{background:var(--hover);opacity:1}
+.btn.sm{padding:5px 10px;font-size:.86rem}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;border:1px solid var(--line);border-radius:999px;padding:1px 9px;color:var(--muted);white-space:nowrap}
+.pill .dot{width:7px;height:7px;border-radius:50%;background:var(--faint)}
+.pill.live .dot{background:var(--ink);animation:pulse 1.4s infinite}
+.pill.ok{color:var(--ok);border-color:currentColor} .pill.ok .dot{background:var(--ok)}
+@keyframes pulse{50%{opacity:.25}}
+
+/* gatos */
+.cat path,.cat ellipse,.cat circle,.cat rect{fill:none;stroke:var(--ink);stroke-linecap:round;stroke-linejoin:round}
+.cat .p{fill:var(--paper)} .cat .s{fill:var(--ink);stroke:none}
+
+/* ===== Escritório ===== */
+.view{display:flex;flex-direction:column;gap:36px;padding-top:34px}
+.delegate{display:flex;flex-direction:column;gap:14px}
+.ask{border:1px solid var(--line);background:var(--paper);border-radius:14px;padding:14px 16px 12px;display:flex;flex-direction:column;gap:10px;box-shadow:0 1px 0 var(--line)}
+.ask:focus-within{border-color:var(--ink)}
+.ask textarea{border:0;background:transparent;resize:none;outline:0;font-size:1.08rem;min-height:64px;line-height:1.5}
+.ask .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ask select{border:1px solid var(--line);background:var(--bg);border-radius:7px;padding:5px 8px;font-size:.88rem}
+.ask .row .btn{margin-left:auto}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:transparent;border-radius:999px;padding:4px 12px;font-size:.86rem;color:var(--muted);cursor:pointer}
+.chip:hover{background:var(--hover);color:var(--ink)}
+
+.section{display:flex;flex-direction:column;gap:14px}
+.section-head{display:flex;align-items:baseline;gap:10px}
+.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.room-card{border:1px solid var(--line);background:var(--paper);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;cursor:pointer;text-align:left}
+.room-card:hover{border-color:var(--faint)}
+.room-card .cats{display:flex;align-items:flex-end;gap:2px;min-height:48px}
+.room-card .cats .cat{width:44px;height:46px}
+.room-card .meta{display:flex;justify-content:space-between;gap:8px;font-size:.84rem;color:var(--muted);flex-wrap:wrap}
+.bar{height:4px;background:var(--hover);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ink);border-radius:4px;transition:width .6s}
+
+.team{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.desk{border:1px solid var(--line);border-radius:12px;padding:12px 12px 10px;background:var(--paper);display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;text-align:center}
+.desk:hover{border-color:var(--faint)}
+.desk .cat{width:74px;height:77px}
+.desk b{font-size:.95rem}
+.desk .role{font-size:.8rem;color:var(--muted);line-height:1.35;min-height:2.7em}
+.desk .where{font-size:.76rem;margin-top:4px}
+.tbl{width:100%;height:10px;border-top:2px solid var(--ink);border-radius:2px;margin-top:-6px}
+
+/* ===== Sala ===== */
+.room-head{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.room-head .facts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.room{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
+@media (max-width:860px){.room{grid-template-columns:minmax(0,1fr)}}
+.scene{position:relative;height:270px;border:1px solid var(--line);border-radius:14px;background:var(--soft);overflow:hidden}
+.scene svg.table{position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);width:min(70%,460px);height:auto}
+.seat{position:absolute;display:flex;flex-direction:column;align-items:center;gap:2px;transform:translate(-50%,-50%);transition:transform .3s}
+.seat .cat{width:74px;height:77px}
+.seat span{font-size:.74rem;color:var(--muted);background:var(--soft);padding:0 4px;border-radius:4px}
+.seat.speaking .cat{animation:bob .5s ease-in-out infinite alternate}
+.seat.speaking span{color:var(--ink);font-weight:600}
+.seat.away{opacity:.35}
+@keyframes bob{to{transform:translateY(-4px)}}
+.bubble{position:absolute;max-width:230px;background:var(--paper);border:1.5px solid var(--ink);border-radius:12px;padding:6px 10px;font-size:.82rem;line-height:1.35;transform:translate(-50%,-100%);z-index:3;box-shadow:2px 2px 0 var(--ink)}
+.bubble::after{content:"";position:absolute;left:50%;bottom:-7px;width:10px;height:10px;background:var(--paper);border-right:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink);transform:translateX(-50%) rotate(45deg)}
+.scene .controls{position:absolute;right:10px;bottom:10px;display:flex;gap:6px;z-index:4}
+
+.meeting{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;background:var(--paper);margin-top:16px}
+.meeting-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.log{display:flex;flex-direction:column;gap:2px;padding:10px 6px;max-height:440px;overflow-y:auto}
+.msg{display:grid;grid-template-columns:38px minmax(0,1fr);gap:10px;padding:6px 8px;border-radius:8px;animation:in .35s ease-out}
+.msg:hover{background:var(--soft)}
+.msg .av .cat{width:36px;height:37px}
+.msg .who{font-size:.84rem;font-weight:600;display:flex;gap:8px;align-items:baseline}
+.msg .who small{font-weight:400;color:var(--faint);font-size:.76rem}
+.msg .txt{font-size:.93rem}
+.msg.action .txt,.msg.block .txt{font-family:var(--mono);font-size:.8rem;background:var(--soft);border:1px solid var(--line);border-radius:7px;padding:6px 9px;margin-top:3px;white-space:pre-wrap;word-break:break-word}
+.msg.block .txt{border-color:var(--warn);color:var(--warn)}
+.msg.you .who{color:var(--ink)}
+.msg.you .av{display:grid;place-items:center}
+.msg.you .av i{width:30px;height:30px;border-radius:50%;border:1.5px solid var(--ink);display:grid;place-items:center;font-style:normal;font-size:.8rem;font-weight:600}
+@keyframes in{from{opacity:.0;transform:translateY(4px)}}
+.say{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
+.say input{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.say input:focus{outline:0;border-color:var(--ink)}
+
+.side{display:flex;flex-direction:column;gap:14px}
+.panel{border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.task{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;font-size:.86rem}
+.task .box{width:15px;height:15px;border:1.5px solid var(--ink);border-radius:4px;display:grid;place-items:center;font-size:.7rem}
+.task.done .box{background:var(--ink);color:var(--bg)}
+.task.done .t{color:var(--muted);text-decoration:line-through}
+.task.doing .box{border-style:dashed;animation:pulse 1.4s infinite}
+.task .owner{font-size:.74rem;color:var(--muted)}
+.pc{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:.84rem}
+.pc .cat{width:28px;height:29px}
+.pc .line{font-family:var(--mono);font-size:.72rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.check{display:flex;gap:8px;font-size:.86rem;align-items:baseline}
+.check i{font-style:normal;width:16px;text-align:center}
+.check.wait{color:var(--faint)}
+.check.ok i{color:var(--ok)} .check.fixed i{color:var(--warn)}
+.ready{display:flex;gap:14px;align-items:center;border:1.5px solid var(--ink);border-radius:12px;padding:12px 14px;background:var(--paper);flex-wrap:wrap}
+.ready .cat{width:56px;height:58px}
+
+/* ===== Entrega ===== */
+.deliver{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px;align-items:start}
+@media (max-width:860px){.deliver{grid-template-columns:minmax(0,1fr)}}
+.browser{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--paper)}
+.browser .chrome{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--soft)}
+.browser .chrome i{width:9px;height:9px;border-radius:50%;border:1px solid var(--faint)}
+.browser .chrome span{margin-left:8px;font-family:var(--mono);font-size:.74rem;color:var(--muted);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:1px 8px}
+.app{padding:24px;display:flex;flex-direction:column;gap:12px;max-width:420px}
+.app h3{margin:0;font-size:1.25rem}
+.app label{display:flex;flex-direction:column;gap:4px;font-size:.84rem;color:var(--muted)}
+.app input,.app textarea{border:1px solid var(--line);border-radius:7px;padding:8px 10px;background:var(--bg);color:var(--ink)}
+.app .sent{font-size:.84rem;color:var(--ok)}
+.done-list{display:flex;flex-direction:column;gap:10px}
+.done-item{display:grid;grid-template-columns:40px minmax(0,1fr);gap:10px;align-items:start}
+.done-item .cat{width:40px;height:41px}
+.done-item b{font-size:.9rem}
+.done-item p{margin:2px 0 0;font-size:.88rem;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--paper)}
+.stat b{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums}
+.stat span{font-size:.78rem;color:var(--muted)}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.adjust{display:flex;gap:8px;flex-wrap:wrap}
+.adjust input{flex:1;min-width:200px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.toast{border:1px solid var(--ok);color:var(--ok);border-radius:10px;padding:10px 12px;font-size:.9rem}
+
+/* ===== Perfil do gato ===== */
+.drawer-bg{position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:40}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(420px,100%);background:var(--paper);border-left:1px solid var(--line);z-index:41;overflow-y:auto;
+  padding:calc(env(safe-area-inset-top,0px) + 20px) max(20px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 24px) 22px;display:flex;flex-direction:column;gap:18px}
+.drawer .hero{display:flex;gap:14px;align-items:center}
+.drawer .hero .cat{width:96px;height:99px;flex:none}
+.drawer .close{position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:max(12px,env(safe-area-inset-right,0px))}
+.drawer h3{margin:0 0 6px;font-size:.78rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:500}
+.drawer ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px;font-size:.9rem}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:.88rem}
+.kv dt{color:var(--muted)} .kv dd{margin:0}
+
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand" id="brand"></div>
+    <nav aria-label="principal">
+      <a href="#escritorio" data-view="escritorio">Escritório</a>
+      <a href="#sala" data-view="sala">Sala</a>
+      <a href="#entrega" data-view="entrega">Entrega</a>
+    </nav>
+    <span class="spend" id="spend">hoje: US$ 0,42</span>
+    <span class="proto">protótipo · dados de exemplo</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- ESCRITÓRIO -->
+  <section class="view" id="v-escritorio">
+    <div class="delegate">
+      <div>
+        <div class="eyebrow">Escritório dos gatos</div>
+        <h1>O que o time faz agora?</h1>
+      </div>
+      <form class="ask" id="ask">
+        <label for="task" class="muted" style="font-size:.84rem">Descreva uma tarefa, uma feature ou algo novo. O gerente monta a sala e chama quem precisa.</label>
+        <textarea id="task" rows="2" placeholder="ex: página de contato com formulário e uma API que guarda as mensagens"></textarea>
+        <div class="row">
+          <select id="proj" aria-label="projeto">
+            <option>o gerente escolhe o projeto</option>
+            <option>agenda-contatos</option>
+            <option>site-teclados</option>
+            <option>criar projeto novo</option>
+          </select>
+          <span class="muted" style="font-size:.82rem">Você aprova só a entrega.</span>
+          <button class="btn" type="submit">Delegar</button>
+        </div>
+      </form>
+      <div class="chips" id="chips"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h2>Salas abertas</h2><span class="muted" id="rooms-count" style="font-size:.86rem"></span></div>
+      <div class="rooms" id="rooms"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h2>O time</h2><span class="muted" style="font-size:.86rem">cada gato tem personalidade, memória e um computador próprio</span></div>
+      <div class="team" id="team"></div>
+    </div>
+  </section>
+
+  <!-- SALA -->
+  <section class="view" id="v-sala" hidden>
+    <div class="room-head">
+      <div>
+        <div class="eyebrow">Sala · <span id="r-proj">agenda-contatos</span></div>
+        <h1 id="r-title">Página de contato com API</h1>
+        <div class="facts">
+          <span class="pill live" id="r-status"><span class="dot"></span>reunião em andamento</span>
+          <span class="pill" id="r-time">0 min</span>
+          <span class="pill" id="r-cost">US$ 0,00</span>
+        </div>
+      </div>
+      <a class="btn ghost sm" href="#escritorio">← Escritório</a>
+    </div>
+
+    <div class="room">
+      <div>
+        <div class="scene" id="scene" aria-label="a sala de reunião">
+          <svg class="table" viewBox="0 0 460 150" aria-hidden="true"><ellipse cx="230" cy="75" rx="215" ry="62" fill="var(--paper)" stroke="var(--ink)" stroke-width="2"/><ellipse cx="230" cy="75" rx="195" ry="50" fill="none" stroke="var(--line)" stroke-width="1.5"/>
+            <rect x="196" y="58" width="68" height="34" rx="4" fill="var(--soft)" stroke="var(--ink)" stroke-width="1.5"/><path d="M206 68h30M206 76h48M206 84h22" stroke="var(--faint)" stroke-width="2" stroke-linecap="round"/></svg>
+          <div class="controls">
+            <button class="btn ghost sm" id="pause" type="button">Pausar</button>
+            <button class="btn ghost sm" id="skip" type="button">Pular para o fim</button>
+          </div>
+        </div>
+        <div class="meeting">
+          <div class="meeting-head"><h2>Reunião</h2><span class="muted" style="font-size:.82rem">o que os gatos estão dizendo e fazendo</span></div>
+          <div class="log" id="log" aria-live="polite"></div>
+          <form class="say" id="say"><input id="say-in" placeholder="Falar com a sala… (ex: usa um visual mais escuro)" autocomplete="off"><button class="btn sm" type="submit">Enviar</button></form>
+        </div>
+        <div id="ready-slot" style="margin-top:16px"></div>
+      </div>
+
+      <aside class="side">
+        <div class="panel"><h2>Quadro</h2><div id="board" style="display:flex;flex-direction:column;gap:8px"></div></div>
+        <div class="panel"><h2>Computadores</h2><div id="pcs" style="display:flex;flex-direction:column;gap:8px"></div>
+          <span class="muted" style="font-size:.76rem">Cada gato trabalha no próprio container: vê só o projeto, sai só para npm, PyPI e GitHub.</span></div>
+        <div class="panel"><h2>Travas de segurança</h2><div id="checks" style="display:flex;flex-direction:column;gap:6px"></div></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ENTREGA -->
+  <section class="view" id="v-entrega" hidden>
+    <div class="room-head">
+      <div>
+        <div class="eyebrow">Entrega · agenda-contatos</div>
+        <h1 id="d-title">Página de contato com API</h1>
+        <p class="muted" style="margin:6px 0 0">Pronto em 18 min. O app já está rodando no seu computador, num ambiente isolado.</p>
+      </div>
+      <a class="btn ghost sm" href="#sala">← Ver a reunião</a>
+    </div>
+    <div class="deliver">
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div class="browser">
+          <div class="chrome"><i></i><i></i><i></i><span>localhost:8102</span></div>
+          <form class="app" id="demo-app">
+            <h3>Fale com a gente</h3>
+            <label for="a-nome">Nome<input id="a-nome" value="Marina Couto"></label>
+            <label for="a-email">E-mail<input id="a-email" value="marina@exemplo.com"></label>
+            <label for="a-msg">Mensagem<textarea id="a-msg" rows="3">Queria saber o prazo de entrega para Recife.</textarea></label>
+            <div><button class="btn" type="submit">Enviar mensagem</button></div>
+            <div class="sent" id="a-sent" hidden>Mensagem enviada. Obrigado, Marina!</div>
+          </form>
+        </div>
+        <span class="muted" style="font-size:.82rem">Prévia do app de exemplo. No produto real, o botão abre o app rodando.</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:18px">
+        <div class="stats">
+          <div class="stat"><b>7/7</b><span>testes passando</span></div>
+          <div class="stat"><b>18 min</b><span>do pedido à entrega</span></div>
+          <div class="stat"><b>US$ 0,31</b><span>custo total</span></div>
+        </div>
+        <div class="done-list" id="done"></div>
+        <div class="panel" style="gap:6px">
+          <h2>Conferido antes de chegar até você</h2>
+          <div id="d-checks" style="display:flex;flex-direction:column;gap:6px"></div>
+        </div>
+        <div class="actions" id="d-actions">
+          <button class="btn" id="approve" type="button">Aprovar e entregar</button>
+          <button class="btn ghost" id="adjust-btn" type="button">Pedir ajuste</button>
+          <button class="btn ghost" type="button" id="open-app">Abrir o app ↗</button>
+        </div>
+        <form class="adjust" id="adjust" hidden><input id="adjust-in" placeholder="ex: mostra a lista de mensagens numa página /admin"><button class="btn" type="submit">Mandar para a sala</button></form>
+        <div id="d-toast"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="drawer-slot"></div>
+
+<script>
+/* ---------- gatos em linha (mesmo desenho do painel) ---------- */
+const GEO={
+ sitting:{behind:["M95 104 C118 106 121 80 108 73"],body:"M34 40 L33 14 L50 25 Q60 22 70 25 L87 14 L86 40 C86 54 98 68 98 90 C98 104 92 112 82 112 L38 112 C28 112 22 104 22 90 C22 68 34 54 34 40 Z",front:["M51 112 V93 M69 112 V93","M44 112 q3.5 6.5 7 0 q3.5 6.5 7 0 M62 112 q3.5 6.5 7 0 q3.5 6.5 7 0"],fx:60,fy:45,dx:13,s:1,top:14,hw:27,neck:64,stripesFrom:62,dy:2},
+ round:{behind:["M24 92 C6 98 3 78 14 70","M30 48 L29 20 L53 34 Z","M90 48 L91 20 L67 34 Z"],body:"M20 70 a40 40 0 1 0 80 0 a40 40 0 1 0 -80 0 Z",front:["M41 88 q-7 7 0 15 M79 88 q7 7 0 15","M41 108 q5 7 10 0 M69 108 q5 7 10 0"],fx:60,fy:64,dx:15,s:1.12,top:30,hw:34,neck:96,stripesFrom:84,dy:0},
+ box:{behind:["M24 34 L28 12 L46 34 Z","M96 34 L92 12 L74 34 Z","M40 82 V105 H52 V82 M68 82 V105 H80 V82","M40 91 H52 M40 98 H52 M68 91 H80 M68 98 H80","M36 105 H56 Q58 112 46 112 Q34 112 36 105 Z","M64 105 H84 Q86 112 74 112 Q62 112 64 105 Z"],body:"M24 34 H96 V82 H24 Z",front:[],fx:60,fy:57,dx:17,s:1.3,top:34,hw:36,neck:84,stripesFrom:999,dy:2,big:true},
+ pointy:{behind:["M101 104 C119 106 121 86 111 79"],body:"M16 112 C20 90 28 66 32 46 L35 8 L53 28 Q60 26 67 28 L85 8 L88 46 C92 66 100 90 104 112 Z",front:["M52 112 V96 M68 112 V96","M45 112 q3.5 6.5 7 0 q3.5 6.5 7 0 M61 112 q3.5 6.5 7 0 q3.5 6.5 7 0"],fx:60,fy:50,dx:14,s:1.05,top:8,hw:27,neck:72,stripesFrom:70,dy:2}
+};
+const r1=n=>+n.toFixed(1);
+let clipN=0;
+function face(g,mood){
+  const {fx,fy,dx,s}=g, e1=fx-dx, e2=fx+dx;
+  const arc=(x,up)=>`<path d="M${r1(x-4.5*s)} ${r1(fy+(up?1.5:-1)*s)} Q${x} ${r1(fy+(up?-6:5)*s)} ${r1(x+4.5*s)} ${r1(fy+(up?1.5:-1)*s)}"/>`;
+  let eyes;
+  if(mood==="happy") eyes=arc(e1,true)+arc(e2,true);
+  else if(mood==="sleep") eyes=arc(e1,false)+arc(e2,false);
+  else if(g.big){const l=mood==="think"?[3,-2]:[0,0];eyes=[e1,e2].map(x=>`<circle cx="${x}" cy="${fy}" r="8.5" class="p"/><circle cx="${x+l[0]}" cy="${fy+l[1]}" r="3.4" class="s"/>`).join("");}
+  else {const l=mood==="think"?[2.4*s,-2*s]:[0,0];eyes=`<circle cx="${r1(e1+l[0])}" cy="${r1(fy+l[1])}" r="${r1(2.7*s)}" class="s"/><circle cx="${r1(e2+l[0])}" cy="${r1(fy+l[1])}" r="${r1(2.7*s)}" class="s"/>`;}
+  const my=fy+8*s; let mouth;
+  if(mood==="talk") mouth=`<path d="M${r1(fx-4.5*s)} ${r1(my+2*s)} Q${fx} ${r1(my+12*s)} ${r1(fx+4.5*s)} ${r1(my+2*s)} Z" class="p"/>`;
+  else if(mood==="happy") mouth=`<path d="M${r1(fx-6.5*s)} ${r1(my+1.5*s)} Q${fx} ${r1(my+15*s)} ${r1(fx+6.5*s)} ${r1(my+1.5*s)} Z" class="p"/>`;
+  else mouth=`<path d="M${r1(fx-5*s)} ${r1(my)} Q${r1(fx-2.5*s)} ${r1(my+5*s)} ${fx} ${r1(my)} Q${r1(fx+2.5*s)} ${r1(my+5*s)} ${r1(fx+5*s)} ${r1(my)}"/>`;
+  const wx=dx+6*s;
+  const wh=[[0,-5],[5,3],[10,11]].map(([a,b])=>`<path d="M${r1(fx-wx)} ${r1(fy+(a+1)*s)} L${r1(fx-wx-17*s)} ${r1(fy+(b+1)*s)}"/><path d="M${r1(fx+wx)} ${r1(fy+(a+1)*s)} L${r1(fx+wx+17*s)} ${r1(fy+(b+1)*s)}"/>`).join("");
+  return eyes+`<ellipse cx="${fx}" cy="${r1(fy+4.5*s)}" rx="${r1(1.9*s)}" ry="${r1(1.4*s)}" class="s"/>`+mouth+wh;
+}
+function pattern(g,p,id){
+  if(p==="none") return "";
+  const {fx,top,hw}=g; let inner="";
+  if(p==="spots") inner=[[42,88,6],[80,82,5],[64,102,6.5],[36,104,4],[88,100,4.5],[fx+20,top+11,4.4]].map(([x,y,r])=>`<circle cx="${x}" cy="${y}" r="${r}" class="s"/>`).join("");
+  if(p==="stripes"){const ys=[g.stripesFrom+8,g.stripesFrom+20,g.stripesFrom+32];
+    inner=[-9,0,9].map(o=>`<path d="M${fx+o} ${top+1} L${r1(fx+o*.8)} ${top+11}" stroke-width="3.4"/>`).join("")+ys.map((y,i)=>`<path d="M0 ${y} Q16 ${y-5} ${40-i*2} ${y-1} M120 ${y} Q104 ${y-5} ${80+i*2} ${y-1}" stroke-width="4.2"/>`).join("");}
+  if(p==="patch") inner=`<ellipse cx="${r1(fx+hw*.55)}" cy="${top+6}" rx="${r1(hw*.55)}" ry="15" class="s"/><ellipse cx="${r1(fx-hw*.5)}" cy="${g.neck+28}" rx="13" ry="10" class="s"/>`;
+  return `<g clip-path="url(#${id})">${inner}</g>`;
+}
+function accessory(g,a){
+  const {fx,fy,dx,s,top,hw,neck}=g;
+  switch(a){
+   case "glasses":return `<circle cx="${fx-dx}" cy="${fy}" r="${r1(8.5*s)}"/><circle cx="${fx+dx}" cy="${fy}" r="${r1(8.5*s)}"/><path d="M${r1(fx-dx+8.5*s)} ${fy} Q${fx} ${fy-3} ${r1(fx+dx-8.5*s)} ${fy}"/>`;
+   case "headphones":return `<path d="M${fx-hw-1} ${top+24} C${fx-hw-1} ${top-16} ${fx+hw+1} ${top-16} ${fx+hw+1} ${top+24}" stroke-width="3.4"/><rect x="${fx-hw-7}" y="${top+18}" width="9" height="17" rx="4" class="s"/><rect x="${fx+hw-2}" y="${top+18}" width="9" height="17" rx="4" class="s"/>`;
+   case "magnifier":return `<circle cx="92" cy="90" r="13" class="p"/><path d="M85 86 q2 -5 7 -6"/><path d="M101.5 99.5 L112 110" stroke-width="5"/>`;
+   case "monocle":return `<circle cx="${fx+dx}" cy="${fy}" r="${r1(9.5*s)}"/><path d="M${r1(fx+dx+7*s)} ${r1(fy+7*s)} Q${fx+dx+18} ${fy+30} ${fx+dx+8} ${fy+44}" stroke-width="1.4"/>`;
+   case "hat":return `<path d="M${fx-14} ${top+2} L${fx} ${top-24} L${fx+14} ${top+2} Z" class="p"/><circle cx="${fx}" cy="${top-26}" r="3.2" class="s"/><path d="M${fx-8} ${top-8} L${fx+8} ${top-8}"/>`;
+   case "scarf":return `<path d="M${fx-24} ${neck-4} Q${fx} ${neck+10} ${fx+24} ${neck-4} L${fx+23} ${neck+6} Q${fx} ${neck+20} ${fx-23} ${neck+6} Z" class="p"/><path d="M${fx+8} ${neck+14} L${fx+12} ${neck+32} L${fx+2} ${neck+31} L${fx} ${neck+16}" class="p"/>`;
+   case "bell":return `<path d="M${fx-22} ${neck-3} Q${fx} ${neck+9} ${fx+22} ${neck-3}" stroke-width="3.2"/><circle cx="${fx}" cy="${neck+8}" r="5" class="p"/>`;
+   case "star":return `<path d="M${fx} ${top+6} l2.6 5.8 6.4 .6 -4.8 4.3 1.4 6.3 -5.6 -3.3 -5.6 3.3 1.4 -6.3 -4.8 -4.3 6.4 -.6 Z" class="s"/>`;
+   default:return "";
+  }
+}
+function cat(spec,mood="idle",label=""){
+  const g=GEO[spec.shape]||GEO.sitting, id="cc"+(++clipN);
+  return `<svg class="cat" viewBox="0 0 120 124" role="img" aria-label="${label||"gatinho"}"><defs><clipPath id="${id}"><path d="${g.body}"/></clipPath></defs>
+  <g stroke-width="2.6" transform="translate(0 ${g.dy})">${g.behind.map(d=>`<path d="${d}" class="p"/>`).join("")}<path d="${g.body}" class="p"/>${pattern(g,spec.pattern,id)}${g.front.map(d=>`<path d="${d}"/>`).join("")}
+  ${mood==="sleep"?`<path d="M${g.fx+34} ${g.top-12} h9 l-9 10 h9" stroke-width="2"/>`:""}${face(g,mood)}${accessory(g,spec.accessory)}</g></svg>`;
+}
+
+/* ---------- o time (cada gato = um bot: personalidade, memória, computador) ---------- */
+const TEAM={
+ gerente:{nome:"Gerente",cat:{shape:"sitting",pattern:"stripes",accessory:"hat"},papel:"Abre a sala, divide o pedido e distribui",
+   jeito:"Direto e organizado. Pergunta pouco e decide rápido; só chama o dono quando a decisão é dele.",
+   memoria:["No agenda-contatos, front e back trabalham em pastas separadas.","O dono aprova só a entrega; o plano pode seguir sozinho.","Pedidos de visual: o dono gosta de interface limpa, preto e branco."],
+   pc:"sem computador (só organiza)",modelo:"rápido e barato",hist:["Página de contato com API · agora","Busca por CEP · site-teclados · ontem","Chatbot de dúvidas · site-teclados · 3 dias"]},
+ back:{nome:"Biscoito",cat:{shape:"box",pattern:"stripes",accessory:"headphones"},papel:"Back-end: APIs, regras, dados e testes",
+   jeito:"Metódico. Escreve o teste antes, gosta de contratos claros e avisa quando algo pode quebrar.",
+   memoria:["Projetos usam FastAPI e pytest.","Segredos sempre por variável de ambiente.","Prefere guardar em memória até o dono pedir banco."],
+   pc:"container próprio · Python 3.12, Node 22",modelo:"forte (constrói código)",hist:["API de contatos · agora","Cálculo de frete · site-teclados · ontem"]},
+ front:{nome:"Pipoca",cat:{shape:"round",pattern:"spots",accessory:"glasses"},papel:"Front-end: telas, estilo e acessibilidade",
+   jeito:"Caprichosa com detalhe. Testa a tela no navegador do próprio computador antes de dizer que terminou.",
+   memoria:["O dono prefere textos curtos e diretos.","HTML semântico, sem framework quando não precisa.","Formulários sempre com mensagem de sucesso e de erro."],
+   pc:"container próprio · navegador e Node 22",modelo:"forte (constrói código)",hist:["Formulário de contato · agora","Vitrine de teclados · site-teclados · 2 dias"]},
+ revisor:{nome:"Monóculo",cat:{shape:"pointy",pattern:"none",accessory:"monocle"},papel:"Revisor: lê tudo que mudou e aprova ou devolve",
+   jeito:"Exigente, mas justo. Usa um modelo diferente de quem escreveu, para não ter o mesmo ponto cego.",
+   memoria:["Já devolveu 2 vezes por falta de validação de e-mail: confere isso sempre.","O dono quer README atualizado em toda entrega."],
+   pc:"container próprio · só leitura",modelo:"forte, de outro provedor",hist:["Revisão da API de contatos · agora"]},
+ guardiao:{nome:"Guardião",cat:{shape:"box",pattern:"patch",accessory:"star"},papel:"Confere a definição de pronto. Não é um modelo, é regra.",
+   jeito:"Não negocia. Testes, README, segredos no código e área de cada gato: se faltar, devolve.",
+   memoria:["Regras da casa e do AGENTS.md de cada projeto."],pc:"roda as checagens no projeto",modelo:"nenhum (regras fixas)",hist:["Conferiu 14 entregas, devolveu 3"]},
+ docs:{nome:"Novelo",cat:{shape:"sitting",pattern:"patch",accessory:"scarf"},papel:"Documentação: README, decisões e changelog",
+   jeito:"Escreve como quem explica para um colega novo. Curto, com exemplo de como rodar.",
+   memoria:["README sempre com: o que é, como rodar, como testar."],pc:"container próprio · só documentação",modelo:"rápido e barato",hist:["README do agenda-contatos · agora"]}
+};
+
+/* ---------- roteiro da reunião (exemplo) ---------- */
+const SEATS={gerente:[50,22],back:[18,52],front:[82,52],revisor:[30,86],guardiao:[70,86],docs:[50,90]};
+const SCRIPT=[
+ {who:"gerente",say:"Sala aberta. Pedido: página de contato com formulário e uma API que guarda as mensagens. Projeto agenda-contatos."},
+ {who:"gerente",say:"Plano: Biscoito faz a API e os testes, Pipoca faz a página depois, Novelo atualiza o README. Monóculo revisa no fim.",board:[["API de contatos + testes","back","doing"],["Página com formulário","front","todo"],["README","docs","todo"]]},
+ {who:"back",say:"Comigo. Vou seguir o contrato do AGENTS.md: POST e GET em /api/contatos.",pc:["back","escrevendo app/main.py"]},
+ {who:"back",act:"$ pytest -q\n.......  7 passed in 0.41s",pc:["back","pytest: 7 passaram"],cost:.06},
+ {who:"back",say:"API pronta: POST /api/contatos devolve 201 com id; e-mail sem @ devolve 422.",board:[["API de contatos + testes","back","done"],["Página com formulário","front","doing"],["README","docs","doing"]],pc:["back","livre"]},
+ {who:"front",say:"Peguei. Faço o formulário usando essa rota e mostro sucesso ou erro na própria tela.",pc:["front","escrevendo web/index.html"]},
+ {who:"docs",say:"Atualizando o README com como rodar e como testar.",pc:["docs","editando README.md"],cost:.02},
+ {who:"front",act:"abriu localhost:8000 no navegador do container\nenviou um contato de teste → 201 Created",pc:["front","testando no navegador"],cost:.07},
+ {who:"guardiao",block:"segredo no código: web/app.js linha 3 tem uma chave de API fixa\n→ devolvido para Pipoca",check:["segredos","fixed"]},
+ {who:"front",say:"Boa, era um resto de teste. Tirei a chave; o front não precisa dela.",pc:["front","corrigindo web/app.js"],cost:.02},
+ {who:"guardiao",say:"Agora sim: testes passando, README atualizado, nada fora da área de cada um.",check:["tudo","ok"]},
+ {who:"revisor",say:"Li tudo que mudou. Um ponto: a página não avisa quando a API está fora do ar.",pc:["revisor","lendo 6 arquivos"],cost:.05},
+ {who:"front",say:"Adicionei a mensagem \"não deu para enviar, tente de novo\".",cost:.02},
+ {who:"revisor",say:"Aprovado. Está pronto para o dono.",board:[["API de contatos + testes","back","done"],["Página com formulário","front","done"],["README","docs","done"]],pc:["revisor","livre"],check:["revisor","ok"]},
+ {who:"gerente",say:"Subi o app no ambiente isolado e deixei a entrega pronta. Encerrando a sala.",end:true,cost:.04}
+];
+const CHECKS=[["testes","Testes passando"],["segredos","Nenhum segredo no código"],["area","Cada gato só mexeu na própria área"],["readme","README atualizado"],["sandbox","App no ar no ambiente isolado"],["revisor","Revisor aprovou"]];
+
+/* ---------- estado ---------- */
+const S={step:0,timer:null,paused:false,cost:0,started:false,done:false,board:[],pcs:{},checks:{},title:"Página de contato com API"};
+const $=id=>document.getElementById(id);
+
+function brand(){ $("brand").innerHTML=cat(TEAM.gerente.cat,"happy","gerente")+"<span>Escritório dos Gatos</span>"; }
+
+function renderOffice(){
+  const ex=["Página de contato com formulário e API","Adicionar login no site-teclados","Criar um app de lista de compras","O CEP não está calculando o frete"];
+  $("chips").innerHTML=ex.map(t=>`<button class="chip" type="button">${t}</button>`).join("");
+  [...$("chips").children].forEach(b=>b.onclick=()=>{$("task").value=b.textContent;$("task").focus();});
+  const pct=S.done?100:Math.round(S.step/SCRIPT.length*100);
+  const rooms=[
+    {t:S.title,p:"agenda-contatos",who:["gerente","back","front","docs","revisor","guardiao"],st:S.done?"pronto para você ver":(S.started?"reunião em andamento":"esperando começar"),pct,go:S.done?"#entrega":"#sala"},
+    {t:"Login com e-mail no site-teclados",p:"site-teclados",who:["gerente","back"],st:"esperando sua resposta: pode usar Google login?",pct:35,go:null}
+  ];
+  $("rooms-count").textContent=rooms.length+" abertas";
+  $("rooms").innerHTML=rooms.map((r,i)=>`<button class="room-card" type="button" data-i="${i}">
+    <div class="cats">${r.who.map(w=>cat(TEAM[w].cat,i===0&&S.started&&!S.done&&SCRIPT[Math.max(0,S.step-1)]?.who===w?"talk":"idle",TEAM[w].nome)).join("")}</div>
+    <div><b>${r.t}</b><div class="muted" style="font-size:.84rem">${r.p}</div></div>
+    <div class="bar"><i style="width:${r.pct}%"></i></div>
+    <div class="meta"><span>${r.st}</span><span>${r.pct}%</span></div></button>`).join("");
+  [...$("rooms").children].forEach(b=>b.onclick=()=>{const r=rooms[+b.dataset.i]; if(r.go) location.hash=r.go; else openRoomNote();});
+  $("team").innerHTML=Object.entries(TEAM).map(([k,c])=>{
+    const busy=S.started&&!S.done&&["back","front","docs","revisor","guardiao","gerente"].includes(k);
+    return `<button class="desk" type="button" data-k="${k}">${cat(c.cat,busy?"think":(k==="docs"&&!S.started?"sleep":"idle"),c.nome)}<div class="tbl"></div>
+      <b>${c.nome}</b><span class="role">${c.papel}</span><span class="pill ${busy?"live":""} where"><span class="dot"></span>${busy?"na sala":"livre"}</span></button>`;}).join("");
+  [...$("team").children].forEach(b=>b.onclick=()=>openCat(b.dataset.k));
+}
+function openRoomNote(){
+  const t=$("drawer-slot");
+  t.innerHTML=`<div class="drawer-bg" id="dbg"></div><aside class="drawer" role="dialog" aria-label="sala do login"><button class="btn ghost sm close" id="dclose" type="button">Fechar</button>
+   <div><div class="eyebrow">Sala · site-teclados</div><h2 style="font-size:1.3rem;margin-top:4px">Login com e-mail</h2></div>
+   <div class="msg"><div class="av">${cat(TEAM.gerente.cat,"think")}</div><div><div class="who">Gerente</div><div class="txt">Antes de seguir: posso usar login com Google, ou só e-mail e senha? Google exige criar uma credencial no seu console, e essa parte é você quem faz.</div></div></div>
+   <div class="actions"><button class="btn" type="button">Só e-mail e senha</button><button class="btn ghost" type="button">Pode usar Google</button></div>
+   <p class="muted" style="font-size:.84rem;margin:0">É assim que a sala pede uma decisão sua: uma pergunta, com as opções prontas.</p></aside>`;
+  $("dbg").onclick=$("dclose").onclick=()=>t.innerHTML="";
+}
+
+function openCat(k){
+  const c=TEAM[k], t=$("drawer-slot");
+  t.innerHTML=`<div class="drawer-bg" id="dbg"></div><aside class="drawer" role="dialog" aria-label="${c.nome}">
+   <button class="btn ghost sm close" id="dclose" type="button">Fechar</button>
+   <div class="hero">${cat(c.cat,"happy",c.nome)}<div><h2 style="font-size:1.4rem">${c.nome}</h2><div class="muted">${c.papel}</div></div></div>
+   <div><h3>Personalidade</h3><p style="margin:0">${c.jeito}</p></div>
+   <div><h3>O que ele lembra</h3><ul>${c.memoria.map(m=>`<li>${m}</li>`).join("")}</ul></div>
+   <div><h3>Computador</h3><dl class="kv"><dt>máquina</dt><dd>${c.pc}</dd><dt>cérebro</dt><dd>${c.modelo}</dd><dt>internet</dt><dd>só npm, PyPI e GitHub</dd></dl></div>
+   <div><h3>Últimos trabalhos</h3><ul>${c.hist.map(m=>`<li>${m}</li>`).join("")}</ul></div>
+   <div class="actions"><button class="btn ghost sm" type="button">Editar personalidade</button><button class="btn ghost sm" type="button">Ver tudo que ele lembra</button></div></aside>`;
+  $("dbg").onclick=$("dclose").onclick=()=>t.innerHTML="";
+  $("dclose").focus();
+}
+
+/* ---------- sala ---------- */
+function renderScene(speaker,text){
+  const sc=$("scene");
+  sc.querySelectorAll(".seat,.bubble").forEach(n=>n.remove());
+  Object.entries(SEATS).forEach(([k,[x,y]])=>{
+    const d=document.createElement("div");
+    d.className="seat"+(k===speaker?" speaking":"");
+    d.style.left=x+"%"; d.style.top=y+"%";
+    const mood=k===speaker?"talk":(S.done?"happy":(k==="guardiao"&&!S.done?"idle":"idle"));
+    d.innerHTML=cat(TEAM[k].cat,mood,TEAM[k].nome)+`<span>${TEAM[k].nome}</span>`;
+    sc.appendChild(d);
+  });
+  if(speaker&&text){
+    const [x,y]=SEATS[speaker], b=document.createElement("div");
+    b.className="bubble"; b.textContent=text.length>110?text.slice(0,107)+"…":text;
+    b.style.left=Math.min(78,Math.max(22,x))+"%"; b.style.top=`calc(${y}% - 44px)`;
+    if(y>70){b.style.top=`calc(${y}% - 46px)`;}
+    sc.appendChild(b);
+  }
+}
+function addMsg(m,stamp){
+  const c=TEAM[m.who]; const el=document.createElement("div");
+  el.className="msg"+(m.act?" action":"")+(m.block?" block":"");
+  const body=m.say??(m.act?m.act:("Trava: "+m.block));
+  el.innerHTML=`<div class="av">${cat(c.cat,m.block?"idle":"talk",c.nome)}</div><div><div class="who">${c.nome}<small>${m.act?"no computador dele":m.block?"bloqueou":c.papel.split(":")[0]} · ${stamp}</small></div><div class="txt"></div></div>`;
+  el.querySelector(".txt").textContent=body;
+  $("log").appendChild(el); $("log").scrollTop=$("log").scrollHeight;
+}
+function renderSide(){
+  const rows=S.board.length?S.board:[["esperando o plano do gerente","gerente","todo"]];
+  $("board").innerHTML=rows.map(([t,w,st])=>`<div class="task ${st}"><span class="box">${st==="done"?"✓":""}</span><span class="t">${t}</span><span class="owner">${TEAM[w].nome}</span></div>`).join("");
+  $("pcs").innerHTML=["back","front","docs","revisor"].map(k=>`<div class="pc">${cat(TEAM[k].cat,"idle")}<div style="min-width:0"><b style="font-size:.84rem">${TEAM[k].nome}</b><div class="line">${S.pcs[k]||"livre"}</div></div><span class="pill ${S.pcs[k]&&S.pcs[k]!=="livre"?"live":""}"><span class="dot"></span>${S.pcs[k]&&S.pcs[k]!=="livre"?"rodando":"livre"}</span></div>`).join("");
+  $("checks").innerHTML=CHECKS.map(([k,l])=>{const st=S.checks[k]||"wait";return `<div class="check ${st}"><i>${st==="ok"?"✓":st==="fixed"?"!":"·"}</i><span>${l}${st==="fixed"?" <span class='muted'>(barrou uma vez, corrigido)</span>":""}</span></div>`;}).join("");
+  $("r-cost").textContent="US$ "+S.cost.toFixed(2).replace(".",",");
+  $("r-time").textContent=Math.round(S.step/SCRIPT.length*18)+" min";
+}
+function applyStep(m){
+  if(m.board) S.board=m.board;
+  if(m.pc) S.pcs[m.pc[0]]=m.pc[1];
+  if(m.cost) S.cost+=m.cost;
+  if(m.check){ if(m.check[0]==="tudo"){["testes","area","readme","sandbox"].forEach(k=>S.checks[k]="ok"); if(S.checks.segredos!=="fixed")S.checks.segredos="ok";} else S.checks[m.check[0]]=m.check[1]; }
+}
+function step(){
+  if(S.step>=SCRIPT.length){finish();return;}
+  const m=SCRIPT[S.step++]; applyStep(m);
+  addMsg(m,(Math.round(S.step/SCRIPT.length*18))+" min");
+  renderScene(m.who,m.say||m.act||m.block); renderSide();
+  if(m.end){finish();return;}
+  S.timer=setTimeout(step,m.act||m.block?2600:2100);
+}
+function start(){
+  if(S.started) return;
+  S.started=true; $("log").innerHTML=""; renderSide(); renderScene(null);
+  S.timer=setTimeout(step,700);
+}
+function finish(){
+  clearTimeout(S.timer); S.done=true; S.cost=Math.max(S.cost,.31);
+  S.checks={testes:"ok",segredos:"fixed",area:"ok",readme:"ok",sandbox:"ok",revisor:"ok"};
+  S.pcs={}; renderSide(); renderScene(null);
+  $("r-status").className="pill ok"; $("r-status").innerHTML='<span class="dot"></span>pronto';
+  $("r-time").textContent="18 min"; $("pause").hidden=$("skip").hidden=true;
+  $("ready-slot").innerHTML=`<div class="ready">${cat(TEAM.gerente.cat,"happy")}<div style="flex:1;min-width:200px"><b>Pronto para você ver</b><div class="muted" style="font-size:.88rem">O app está no ar, testado e revisado. Falta só a sua aprovação.</div></div><a class="btn" href="#entrega">Ver a entrega</a></div>`;
+}
+$("pause").onclick=()=>{ if(S.done) return; S.paused=!S.paused; $("pause").textContent=S.paused?"Continuar":"Pausar"; if(S.paused) clearTimeout(S.timer); else step(); };
+$("skip").onclick=()=>{ clearTimeout(S.timer); if(!S.started){S.started=true;$("log").innerHTML="";} while(S.step<SCRIPT.length){const m=SCRIPT[S.step++];applyStep(m);addMsg(m,Math.round(S.step/SCRIPT.length*18)+" min");} finish(); };
+$("say").onsubmit=e=>{
+  e.preventDefault(); const v=$("say-in").value.trim(); if(!v) return; $("say-in").value="";
+  const el=document.createElement("div"); el.className="msg you";
+  el.innerHTML=`<div class="av"><i>eu</i></div><div><div class="who">Você<small>agora</small></div><div class="txt"></div></div>`;
+  el.querySelector(".txt").textContent=v; $("log").appendChild(el);
+  setTimeout(()=>{ addMsg({who:"gerente",say:S.done?"Anotado. Abro uma nova rodada com isso assim que você pedir o ajuste na entrega.":"Anotado. Passo isso para quem está cuidando dessa parte antes de fechar a tarefa."},"agora"); renderScene("gerente","Anotado."); },900);
+  $("log").scrollTop=$("log").scrollHeight;
+};
+
+/* ---------- entrega ---------- */
+function renderDeliver(){
+  $("d-title").textContent=S.title;
+  const done=[["back","Fez a API: POST e GET em /api/contatos, com validação de e-mail e 7 testes."],["front","Fez a página com o formulário, mensagem de sucesso, de erro e de API fora do ar."],["docs","Atualizou o README: o que é, como rodar e como testar."],["revisor","Revisou as 6 mudanças e pediu um ajuste, que foi feito."]];
+  $("done").innerHTML="<h2>O que cada um fez</h2>"+done.map(([k,t])=>`<div class="done-item">${cat(TEAM[k].cat,"happy",TEAM[k].nome)}<div><b>${TEAM[k].nome}</b><p>${t}</p></div></div>`).join("");
+  $("d-checks").innerHTML=CHECKS.map(([k,l])=>`<div class="check ${k==="segredos"?"fixed":"ok"}"><i>${k==="segredos"?"!":"✓"}</i><span>${l}${k==="segredos"?" <span class='muted'>(o Guardião barrou uma chave fixa; foi tirada)</span>":""}</span></div>`).join("");
+}
+$("demo-app").onsubmit=e=>{e.preventDefault();$("a-sent").hidden=false;};
+$("open-app").onclick=()=>{$("a-sent").hidden=true;$("a-nome").focus();};
+$("adjust-btn").onclick=()=>{$("adjust").hidden=false;$("adjust-in").focus();};
+$("adjust").onsubmit=e=>{e.preventDefault();const v=$("adjust-in").value.trim()||"ajuste pedido";$("adjust").hidden=true;$("d-toast").innerHTML=`<div class="toast">Mandei para a sala: "${v.replace(/[<>&]/g,"")}". O gerente reabre a reunião com o mesmo time.</div>`;};
+$("approve").onclick=()=>{$("d-actions").hidden=true;$("d-toast").innerHTML='<div class="toast">Entregue. O trabalho foi mesclado na main do agenda-contatos e a sala foi arquivada.</div>';};
+
+/* ---------- delegar ---------- */
+$("ask").onsubmit=e=>{
+  e.preventDefault(); const v=$("task").value.trim();
+  if(v){S.title=v.charAt(0).toUpperCase()+v.slice(1);}
+  $("r-title").textContent=S.title;
+  Object.assign(S,{step:0,cost:0,started:false,done:false,board:[],pcs:{},checks:{},paused:false});
+  $("pause").hidden=$("skip").hidden=false; $("pause").textContent="Pausar"; $("ready-slot").innerHTML="";
+  $("r-status").className="pill live"; $("r-status").innerHTML='<span class="dot"></span>reunião em andamento';
+  location.hash="#sala";
+};
+
+/* ---------- rotas ---------- */
+function route(){
+  const v=(location.hash||"#escritorio").slice(1);
+  const view=["escritorio","sala","entrega"].includes(v)?v:"escritorio";
+  ["escritorio","sala","entrega"].forEach(n=>$("v-"+n).hidden=n!==view);
+  document.querySelectorAll("nav a").forEach(a=>{if(a.dataset.view===view)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+  if(view==="escritorio") renderOffice();
+  if(view==="sala"){ $("r-title").textContent=S.title; renderSide(); if(!S.started) start(); else if(!S.timer && !S.done) renderScene(null); }
+  if(view==="entrega") renderDeliver();
+  window.scrollTo(0,0);
+}
+brand(); renderScene(null); renderSide();
+window.addEventListener("hashchange",route); route();
+setInterval(()=>{ if(!$("v-escritorio").hidden && S.started && !S.done && !document.activeElement.closest?.(".desk,.room-card,.chip,.ask")) renderOffice(); },3000);
+</script>

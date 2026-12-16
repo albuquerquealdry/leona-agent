@@ -60,6 +60,17 @@ def resolve(name: str, agent: Agent, task: str, *, gateway_url: str = GATEWAY_UR
     return Spec(name, argv, env, int(h.get("timeout", 600)), tuple(h.get("fail_patterns") or ()), docker)
 
 
+def cleanup_orphans() -> int:
+    """Derruba containers de harness que sobraram (o worker caiu ou foi reiniciado no meio de uma tarefa)."""
+    if shutil.which("docker") is None:
+        return 0
+    r = subprocess.run(["docker", "ps", "-aq", "--filter", "label=leona.harness=1"], capture_output=True, text=True)
+    ids = r.stdout.split() if r.returncode == 0 else []
+    if ids:
+        subprocess.run(["docker", "rm", "-f", *ids], capture_output=True)
+    return len(ids)
+
+
 def image_exists(image: str) -> bool:
     r = subprocess.run(["docker", "image", "inspect", image], capture_output=True, text=True)
     return r.returncode == 0
@@ -69,7 +80,7 @@ def docker_argv(spec: Spec, cwd: Path, name: str) -> list[str]:
     """Monta o `docker run`. Só o worktree entra no container; as variáveis vão por NOME (-e K), o valor vem do
     ambiente do processo, então a chave do gatinho não aparece na linha de comando (ps)."""
     d = spec.docker
-    argv = ["docker", "run", "--rm", "--name", name, "--init",
+    argv = ["docker", "run", "--rm", "--name", name, "--init", "--label", "leona.harness=1",
             "--network", d.get("network", "leona-agentes"),
             "-v", f"{Path(cwd).resolve()}:/workspace", "-w", "/workspace",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -107,7 +118,7 @@ def run(spec: Spec, cwd: Path, log_path: Path | None = None) -> tuple[int, str]:
 
 def _check(spec: Spec, code: int, full: str, log_path: Path | None = None) -> tuple[int, str]:
     for pat in spec.fail_patterns:   # falha silenciosa: saiu 0, mas a saída mostra que não funcionou
-        m = re.search(pat, full)
+        m = re.search(pat, full, re.MULTILINE)
         if code == 0 and m:
             code = 1
             full += f"\nERRO detectado pelo leona (padrão {pat!r}): {full[max(0, m.start() - 40): m.end() + 260]}"
