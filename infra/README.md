@@ -17,7 +17,7 @@ cd infra && docker compose up -d
 ./scripts/smoke-test.sh       # chama o gateway e confere o trace
 ```
 
-As credenciais ficam em `infra/.env` (ignorado pelo git). Chaves de providers (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) entram no mesmo arquivo; depois `docker compose up -d litellm`.
+As credenciais ficam em `infra/.env` (ignorado pelo git). A chave do provider (`GEMINI_API_KEY`) entra no mesmo arquivo; depois `docker compose up -d litellm`. Mudou só `gateway/config.yaml`? Use `docker compose restart litellm`, porque o `up -d` não recarrega arquivos montados.
 
 ## Decisões
 
@@ -25,3 +25,4 @@ As credenciais ficam em `infra/.env` (ignorado pelo git). Chaves de providers (`
 - **Modelos pelo nome lógico** (`claude-sonnet`, `gpt`, `gemini`, `mock`) em `gateway/config.yaml`. Os agentes nunca citam o provider.
 - **Portas só em 127.0.0.1.** Para acessar de outra máquina, colocar um proxy na frente (decisão para uma fase futura).
 - Langfuse na 3100 para não colidir com o Grafana (3000) do `ai-get-knowledge`.
+- **Só Gemini por enquanto.** Modelos: `gemini-flash` (2.5-flash) e `gemini-next` (3.8-flash). `gemini-2.5-pro` não está mais disponível para contas novas e os modelos pro de 3.x estouram a cota do plano gratuito. Modelos fixados por versão, sem aliases `latest`.

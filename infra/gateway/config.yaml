@@ -8,21 +8,15 @@ model_list:
       api_key: fake
       mock_response: "ok, o gateway respondeu"
 
-  - model_name: claude-sonnet
+  # Por enquanto só Gemini. Para somar outro provider, adicionar um bloco aqui
+  # (e a chave em infra/.env + docker-compose.yml) sem mexer nos agentes.
+  - model_name: gemini-flash
     litellm_params:
-      model: anthropic/claude-sonnet-5-5
-      api_key: os.environ/ANTHROPIC_API_KEY
-  - model_name: claude-haiku
+      model: gemini/gemini-2.5-flash
+      api_key: os.environ/GEMINI_API_KEY
+  - model_name: gemini-next
     litellm_params:
-      model: anthropic/claude-haiku-5-5
-      api_key: os.environ/ANTHROPIC_API_KEY
-  - model_name: gpt
-    litellm_params:
-      model: openai/gpt-4.1
-      api_key: os.environ/OPENAI_API_KEY
-  - model_name: gemini
-    litellm_params:
-      model: gemini/gemini-2.5-pro
+      model: gemini/gemini-3.8-flash
       api_key: os.environ/GEMINI_API_KEY
 
 litellm_settings:
