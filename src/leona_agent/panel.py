@@ -14,8 +14,8 @@ from pathlib import Path
 import requests
 import yaml
 
-from . import actions, keys, projects, sandbox
-from .agents import TOOL_NAMES, load_agent
+from . import actions, connections, keys, projects, sandbox, toolkit, toolruntime
+from .agents import TOOL_NAMES, effective_grants, load_agent
 from .config import AGENTS_DIR, GATEWAY_KEY, GATEWAY_URL, ROOT, RUNS_DIR
 from .flow import FLOW_NAME, flow_path, list_flows, load_flow, parse_flow
 from .queue import Queue
@@ -27,7 +27,7 @@ CAT_ACCESSORIES = ["none", "glasses", "headphones", "magnifier", "monocle", "hat
 AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 _GW = GATEWAY_URL.rsplit("/v1", 1)[0]
 GATEWAY_DOWN = "O gateway (LiteLLM, porta 4000) não respondeu. Confira se o Docker está aberto e rode docker compose up -d na pasta infra/."
-AGENT_FIELDS = ["name", "model", "max_tokens", "temperature", "budget_usd", "daily_budget_usd", "role", "tools", "cat"]
+AGENT_FIELDS = ["name", "model", "max_tokens", "temperature", "budget_usd", "daily_budget_usd", "role", "cat"]
 
 
 def _gw(path: str, **params):
@@ -70,7 +70,7 @@ def list_agents() -> list[dict]:
     out = []
     for path in sorted(AGENTS_DIR.glob("*.md")):
         a = load_agent(path.stem)
-        out.append({**{f: getattr(a, f) for f in AGENT_FIELDS}, "system": a.system})
+        out.append({**{f: getattr(a, f) for f in AGENT_FIELDS}, "grants": effective_grants(a), "system": a.system})
     return out
 
 
@@ -84,9 +84,10 @@ def write_agent(name: str, data: dict, creating: bool) -> dict:
         raise ValueError("agente inexistente")
     if data["model"] not in models():
         raise ValueError(f"modelo {data['model']!r} não existe no gateway")
-    tools = list(data.get("tools") or [])
-    if any(t not in TOOL_NAMES for t in tools):
-        raise ValueError(f"ferramenta inválida (use {', '.join(TOOL_NAMES)})")
+    raw = data.get("grants")
+    if raw is None:   # cliente antigo: lista simples de ferramentas vira "permitir"
+        raw = [{"tool": t, "policy": "allow"} for t in (data.get("tools") or [])]
+    grants = toolruntime.validate_grants(raw)
     cat = data.get("cat") or {}
     if (cat.get("shape", "sitting") not in CAT_SHAPES or cat.get("pattern", "none") not in CAT_PATTERNS
             or cat.get("accessory", "none") not in CAT_ACCESSORIES):
@@ -96,7 +97,7 @@ def write_agent(name: str, data: dict, creating: bool) -> dict:
     meta = {"name": name, "model": data["model"], "max_tokens": int(data["max_tokens"]),
             "temperature": float(data["temperature"]), "budget_usd": float(data["budget_usd"]),
             "daily_budget_usd": float(data["daily_budget_usd"]), "role": str(data.get("role", ""))[:120],
-            "tools": tools, "cat": {"shape": cat.get("shape", "sitting"), "pattern": cat.get("pattern", "none"),
+            "tools": [], "grants": grants, "cat": {"shape": cat.get("shape", "sitting"), "pattern": cat.get("pattern", "none"),
                                     "accessory": cat.get("accessory", "none")}}
     path.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False, allow_unicode=True)}---\n{data['system'].strip()}\n")
     try:
@@ -203,6 +204,23 @@ def projects_meta() -> dict:
             "gate_labels": projects.GATE_LABEL}
 
 
+def approvals_rows() -> list[dict]:
+    q = Queue()
+    rows = toolruntime.pending_list()
+    for r in rows:
+        j = q.db.execute("SELECT id, project FROM jobs WHERE run_id=?", (r["run_id"],)).fetchone()
+        r["job"], r["project"] = (j["id"], j["project"]) if j else (None, None)
+    return rows
+
+
+def delete_connection(name: str) -> dict:
+    users = [a["name"] for a in list_agents() if any(g.get("connection") == name for g in a["grants"])]
+    if users:
+        raise ValueError(f"a conexão {name} é usada por: {', '.join(users)}. Tire a permissão deles antes.")
+    connections.delete(name)
+    return {"ok": True}
+
+
 def make_handler(port: int):
     allowed_hosts = {f"localhost:{port}", f"127.0.0.1:{port}"}
 
@@ -257,7 +275,9 @@ def make_handler(port: int):
                 if m := re.fullmatch(r"/api/jobs/(\d+)/chat", route):
                     return self._send(200, job_chat(int(m[1])))
                 routes = {"/api/jobs": job_rows, "/api/cost": cost_report, "/api/agents": list_agents, "/api/models": models,
-                          "/api/git": git_pending, "/api/flows": flows_overview, "/api/projects": project_rows, "/api/projects/meta": projects_meta,
+                          "/api/git": git_pending, "/api/flows": flows_overview, "/api/tools": toolkit.public_catalog, "/api/connections": connections.public,
+                          "/api/approvals": approvals_rows, "/api/audit": lambda: toolruntime.audit(int((qs.get("limit") or ["100"])[0]), (qs.get("external") or ["0"])[0] == "1"),
+                          "/api/connection-types": lambda: connections.TYPES, "/api/projects": project_rows, "/api/projects/meta": projects_meta,
                           "/api/meta": lambda: {"shapes": CAT_SHAPES, "patterns": CAT_PATTERNS, "accessories": CAT_ACCESSORIES, "tools": TOOL_NAMES},
                           "/api/flow": lambda: flow_detail((qs.get("name") or ["dev"])[0])}
                 if route in routes:
@@ -304,6 +324,15 @@ def make_handler(port: int):
                     p = projects.update_project(m[1], description=body.get("description"), requirements=body.get("requirements"),
                                                 level=body.get("level"), overrides=body.get("overrides"))
                     return self._send(200, {"ok": True, "gates": p.gates})
+                if route == "/api/connections":
+                    connections.upsert(str(body.get("name", "")), str(body.get("type", "")), str(body.get("secret", "")), str(body.get("note", "")))
+                    return self._send(200, {"ok": True})
+                if m := re.fullmatch(r"/api/connections/([a-z0-9-]+)/delete", route):
+                    return self._send(200, delete_connection(m[1]))
+                if m := re.fullmatch(r"/api/connections/([a-z0-9-]+)/test", route):
+                    return self._send(200, connections.test(m[1]))
+                if m := re.fullmatch(r"/api/approvals/(\d+)/(approve|reject)", route):
+                    return self._send(200, (toolruntime.approve if m[2] == "approve" else toolruntime.reject)(int(m[1])))
                 if route == "/api/agents":
                     return self._send(200, write_agent(str(body.get("name", "")), body, creating=True))
                 if m := re.fullmatch(r"/api/agents/([\w-]+)/delete", route):

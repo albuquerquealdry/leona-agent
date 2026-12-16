@@ -20,6 +20,7 @@ class Agent:
     role: str = ""                    # uma frase: o que este gatinho faz
     tools: list = field(default_factory=list)   # ferramentas permitidas (vazio = só conversa)
     cat: dict = field(default_factory=dict)     # aparência no painel: color, accessory, stripes
+    grants: list = field(default_factory=list)  # permissões: [{tool, policy: allow|ask|deny, connection, scope, limit_per_job}]
 
 
 MODEL_OVERRIDE: str | None = None   # usado pelas avaliações para comparar modelos sem mexer nos arquivos
@@ -28,6 +29,15 @@ MODEL_OVERRIDE: str | None = None   # usado pelas avaliações para comparar mod
 def set_model_override(model: str | None) -> None:
     global MODEL_OVERRIDE
     MODEL_OVERRIDE = model
+
+
+def effective_grants(agent: "Agent") -> list[dict]:
+    """Permissões em vigor: `tools` (lista simples antiga, vale como 'permitir') + `grants` (completas). `grants` vence."""
+    out = {n: {"tool": n, "policy": "allow", "connection": None, "scope": {}} for n in agent.tools}
+    for g in agent.grants:
+        out[g["tool"]] = {"tool": g["tool"], "policy": g.get("policy", "allow"), "connection": g.get("connection"),
+                          "scope": g.get("scope") or {}, "limit_per_job": g.get("limit_per_job")}
+    return list(out.values())
 
 
 def load_agent(name: str) -> Agent:

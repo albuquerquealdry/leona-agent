@@ -5,6 +5,7 @@ import type { Agent, ChatMsg, FlowInfo, Job, Project } from "@/lib/types";
 import { Cat } from "@/components/Cat";
 import { AgentCat, PageHead, StatusTag } from "@/components/ui";
 import { Chat } from "@/components/Chat";
+import { Approvals } from "@/components/Approvals";
 
 function NewTask({ flows, projects, onAdded }: { flows: FlowInfo[]; projects: Project[]; onAdded: () => void }) {
   const [task, setTask] = useState(""), [workdir, setWorkdir] = useState("examples/textutils"), [flow, setFlow] = useState("dev");
@@ -136,6 +137,7 @@ export default function Tarefas() {
     <div className="page">
       <PageHead title="Tarefas" lead="Descreva o que precisa ser feito. Os gatinhos planejam, programam, testam e revisam; você aprova antes de virar PR." cat={<Cat shape="sitting" pattern="stripes" accessory="glasses" mood="think" size={64} className="alive" />} />
       {err && <div className="callout"><span className="ic">!</span><span>Não consegui falar com o painel: {err}. Confira se o Docker está aberto e se o leona panel está rodando.</span></div>}
+      <Approvals agents={agents} />
       <NewTask key={proj.data?.length ?? 0} flows={flows.data ?? [{ name: "dev", steps: 4, ok: true }]} projects={proj.data ?? []} onAdded={() => setTimeout(jobs.reload, 1200)} />
       <section>
         <h2>Histórico</h2>

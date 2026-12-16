@@ -2,7 +2,7 @@ import type { Accessory, CatSpec, Pattern, Shape } from "@/components/Cat";
 
 export type Agent = {
   name: string; model: string; max_tokens: number; temperature: number; budget_usd: number; daily_budget_usd: number;
-  role: string; tools: string[]; cat: CatSpec; system: string;
+  role: string; grants: Grant[]; cat: CatSpec; system: string;
 };
 export type Status = "queued" | "running" | "awaiting_gate" | "awaiting_approval" | "failed" | "rejected" | "pr_open" | "delivered";
 export type Gate = "plan" | "sandbox" | "deliver";
@@ -33,3 +33,13 @@ export type Project = {
   app: { running: boolean; url: string | null; docker: boolean }; jobs: number[];
 };
 export type ProjectsMeta = { levels: Record<string, { label: string; gates: Record<Gate, boolean> }>; gate_labels: Record<Gate, string> };
+
+export type Policy = "deny" | "ask" | "allow";
+export type Grant = { tool: string; policy: Policy; connection?: string | null; scope?: { repos?: string[]; domains?: string[] }; limit_per_job?: number | null };
+export type ToolInfo = {
+  name: string; label: string; description: string; risk: "read" | "write" | "external"; risk_label: string; kind: string;
+  connection: string | null; scope: "repos" | "domains" | null; default_policy: Policy; params: Record<string, string>;
+};
+export type Connection = { name: string; type: string; hint: string; note: string; created: string };
+export type Approval = { id: number; ts: string; run_id: string; agent: string; tool: string; label: string; risk: string; args: Record<string, unknown>; connection: string | null; job: number | null; project: string | null };
+export type AuditRow = { id: number; ts: string; run_id: string; agent: string; tool: string; args: string; decision: string; status: string; summary: string; ms: number };

@@ -96,3 +96,51 @@ def test_agente_novo_valida_nome_ferramenta_e_aparencia(srv, monkeypatch):
 def test_nao_apaga_agente_usado_por_fluxo(srv):
     code, body = _req(srv, "/api/agents/planner/delete", {})
     assert code == 400 and "dev" in json.loads(body)["erro"]
+
+
+# ---- ferramentas, conexões e aprovações pela API ----
+SEGREDO = "ghp_SEGREDO_QUE_NAO_PODE_VAZAR_9999"
+
+
+def test_segredo_da_conexao_nunca_sai_por_nenhuma_rota(srv):
+    assert _req(srv, "/api/connections", {"name": "github-pessoal", "type": "github", "secret": SEGREDO, "note": "meu"})[0] == 200
+    for rota in ("/api/connections", "/api/agents", "/api/tools", "/api/approvals", "/api/audit", "/api/connection-types"):
+        code, body = _req(srv, rota)
+        assert code == 200 and SEGREDO not in body, rota
+    assert "9999" in _req(srv, "/api/connections")[1]
+
+
+def test_conexao_em_uso_nao_pode_ser_apagada(srv, monkeypatch):
+    _req(srv, "/api/connections", {"name": "github-pessoal", "type": "github", "secret": SEGREDO})
+    monkeypatch.setattr(panel, "list_agents", lambda: [{"name": "escritor", "grants": [{"tool": "github_issue_create", "connection": "github-pessoal"}]}])
+    code, body = _req(srv, "/api/connections/github-pessoal/delete", {})
+    assert code == 400 and "escritor" in json.loads(body)["erro"]
+    monkeypatch.setattr(panel, "list_agents", lambda: [])
+    assert _req(srv, "/api/connections/github-pessoal/delete", {})[0] == 200
+
+
+def test_permissoes_invalidas_sao_recusadas_ao_salvar_agente(srv, monkeypatch):
+    monkeypatch.setattr(panel, "models", lambda: ["gemini-flash"])
+    base = {"model": "gemini-flash", "max_tokens": 10, "temperature": 0, "budget_usd": 1, "daily_budget_usd": 1, "system": "x", "name": "novo-agente"}
+    code, body = _req(srv, "/api/agents", {**base, "grants": [{"tool": "github_issue_create", "policy": "allow"}]})
+    assert code == 400 and "conexão" in json.loads(body)["erro"]
+    code, body = _req(srv, "/api/agents", {**base, "grants": [{"tool": "write_file", "policy": "ask"}]})
+    assert code == 400 and "só aceitam" in json.loads(body)["erro"]
+    assert not (panel.AGENTS_DIR / "novo-agente.md").exists()
+
+
+def test_caixa_de_aprovacao_pela_api(srv, monkeypatch):
+    from leona_agent import toolkit, toolruntime
+    from leona_agent.agents import Agent
+    _req(srv, "/api/connections", {"name": "github-pessoal", "type": "github", "secret": SEGREDO})
+    exec_ = []
+    monkeypatch.setattr(toolkit, "execute", lambda t, a, s: (exec_.append(s), "issue criada: https://github.com/a/b/issues/1")[1])
+    ag = Agent(name="escritor", model="m", system="s", grants=[{"tool": "github_issue_create", "policy": "ask", "connection": "github-pessoal", "scope": {"repos": ["a/b"]}}])
+    toolruntime.Runtime(None, "run-x").call(ag, "github_issue_create", {"repo": "a/b", "title": "T"})
+    code, body = _req(srv, "/api/approvals")
+    lista = json.loads(body)
+    assert code == 200 and len(lista) == 1 and lista[0]["tool"] == "github_issue_create" and SEGREDO not in body and exec_ == []
+    code, body = _req(srv, f"/api/approvals/{lista[0]['id']}/approve", {})
+    assert code == 200 and json.loads(body)["ok"] and exec_ == [SEGREDO]
+    assert json.loads(_req(srv, "/api/approvals")[1]) == []
+    assert any(r["decision"] == "approved" for r in json.loads(_req(srv, "/api/audit?external=1")[1]))

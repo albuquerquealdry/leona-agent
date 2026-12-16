@@ -121,3 +121,15 @@ label.field{display:flex;flex-direction:column;gap:5px;font-size:.82rem;color:va
 .diagram .edge{fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round}.diagram .edge.bad{stroke-dasharray:6 6}
 .mk{fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .diagram .note{fill:var(--paper);stroke:var(--ink);stroke-width:2}
+
+/* permissões e ferramentas */
+.perm-group{display:flex;flex-direction:column;gap:8px;margin-top:6px}.perm-title{font-size:.9rem}
+.perm{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--paper)}.perm.on{border-color:var(--muted);background:var(--soft)}
+.perm-head{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center}.perm-head>div:first-child{min-width:0;flex:1 1 260px}
+.perm .seg button{flex-direction:row;padding:4px 12px}
+.tools{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}.toolcard{border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.approval{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:start;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}
+.approval .args{margin:6px 0 2px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto}
+@media(max-width:700px){.approval{grid-template-columns:1fr}}
+table.audit{width:100%;border-collapse:collapse;font-size:.86rem}table.audit th{text-align:left;color:var(--muted);font-weight:500;padding:6px 10px;border-bottom:1px solid var(--line)}
+table.audit td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}

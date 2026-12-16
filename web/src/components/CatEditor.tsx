@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import type { Agent, Meta } from "@/lib/types";
 import { ACCESSORY_LABEL, Cat, PATTERN_LABEL, SHAPE_LABEL } from "./Cat";
+import { GrantsEditor } from "./GrantsEditor";
 
 function Picker<T extends string>({ title, options, value, onPick, render }: { title: string; options: T[]; value: T; onPick: (v: T) => void; render: (v: T) => React.ReactNode }) {
   return (
@@ -58,13 +59,7 @@ export function CatEditor({ initial, isNew, meta, models, offline, onBack }: { i
             <label className="field">Ração por rodada (US$)<input type="number" step="0.01" value={d.budget_usd} onChange={num("budget_usd")} /></label>
             <label className="field">Ração por dia (US$, o gateway corta)<input type="number" step="0.01" value={d.daily_budget_usd} onChange={num("daily_budget_usd")} /></label>
           </div>
-          <div className="group"><b>Ferramentas que ele pode usar</b>
-            <div className="row" style={{ gap: "6px 18px" }}>{meta.tools.map((t) => (
-              <label className="check" key={t} style={{ flex: "none", minWidth: 0 }}>
-                <input type="checkbox" checked={d.tools.includes(t)} onChange={(e) => set("tools", e.target.checked ? [...d.tools, t] : d.tools.filter((x) => x !== t))} />{t}
-              </label>))}</div>
-            <span className="muted" style={{ fontSize: ".84rem" }}>Sem ferramentas ele só conversa. Com elas, mexe nos arquivos do worktree.</span>
-          </div>
+          <GrantsEditor grants={d.grants} onChange={(g) => set("grants", g)} />
           <label className="field">Instruções (prompt de sistema)<textarea rows={14} value={d.system} onChange={(e) => set("system", e.target.value)} /></label>
           <div className="row"><button className="btn fit" onClick={save}>{isNew ? "Adotar" : "Salvar"}</button>{!isNew && <button className="btn ghost fit" onClick={del}>Apagar gatinho</button>}</div>
           {msg && <div className={`msg ${msg.ok ? "" : "err"}`}>{msg.text}</div>}

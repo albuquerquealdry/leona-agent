@@ -9,7 +9,11 @@ from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from .agents import load_agent
+from dataclasses import replace
+
+from . import toolkit
+from .agents import effective_grants, load_agent
+from .toolruntime import Runtime
 from .flow import Flow, load_flow
 from . import harness as harness_mod
 from .keys import spend_of
@@ -61,8 +65,12 @@ def _verdict(text: str) -> bool:
 
 
 def _tools_for(agent, default_all: bool):
-    names = set(agent.tools) or ({t["function"]["name"] for t in TOOLS} if default_all else set())
-    return [t for t in TOOLS if t["function"]["name"] in names], names
+    """Ferramentas que o modelo enxerga = permissões do agente (negadas não aparecem). Sem nenhuma permissão e com default_all,
+    o agente recebe as ferramentas locais (comportamento antigo do passo `code`). Devolve (schemas, nomes, agente efetivo)."""
+    if not effective_grants(agent) and default_all:
+        agent = replace(agent, tools=list(toolkit.WORKSPACE_TOOLS))
+    grants = [g for g in effective_grants(agent) if g["policy"] != "deny" and g["tool"] in toolkit.CATALOG]
+    return [toolkit.openai_schema(toolkit.CATALOG[g["tool"]]) for g in grants], {g["tool"] for g in grants}, agent
 
 
 def review_msg(state) -> str:
@@ -128,9 +136,9 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
             if not state["tests_ok"] and state["test_output"]:
                 msg += f"\n\nOs testes FALHARAM na última tentativa. Saída:\n{state['test_output']}"
             msg += review_msg(state) + sandbox_msg(state)
-            tools, allowed = _tools_for(agent, default_all=True)
-            reply = ask_tools(agent, msg, run_id=state["run_id"], step=it, tools=tools,
-                              call_tool=lambda n, a: ws.call(n, a) if n in allowed else f"ERRO: ferramenta {n} não permitida",
+            tools, allowed, agent = _tools_for(agent, default_all=True)
+            rt = Runtime(ws, state["run_id"])
+            reply = ask_tools(agent, msg, run_id=state["run_id"], step=it, tools=tools, call_tool=lambda n, a: rt.call(agent, n, a),
                               spent_by_agent=spent(state, agent))
             return {"iteration": it, "review": "", **_record(state, agent.name, reply, it)}
         return node
@@ -183,10 +191,10 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
             parts.append(f"Pasta do projeto: {ws.workdir}")
             msg = "\n\n".join(parts)
             step_no = state["iteration"]
-            tools, allowed = _tools_for(agent, default_all=False)
+            tools, allowed, agent = _tools_for(agent, default_all=False)
             if tools:
-                reply = ask_tools(agent, msg, run_id=state["run_id"], step=step_no, tools=tools,
-                                  call_tool=lambda n, a: ws.call(n, a) if n in allowed else f"ERRO: ferramenta {n} não permitida",
+                rt = Runtime(ws, state["run_id"])
+                reply = ask_tools(agent, msg, run_id=state["run_id"], step=step_no, tools=tools, call_tool=lambda n, a: rt.call(agent, n, a),
                                   spent_by_agent=spent(state, agent))
             else:
                 reply = ask(agent, msg, run_id=state["run_id"], step=step_no, spent_by_agent=spent(state, agent))
