@@ -201,10 +201,10 @@ a { color: var(--accent); }
   <section>
     <h2>Fases de execução</h2>
     <ol class="phases">
-      <li class="phase now">
+      <li class="phase">
         <div class="badge">0</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Fundação</h3><span class="tag">em andamento</span></div>
+          <div class="phase-head"><h3>Fundação</h3><span class="tag">concluída</span></div>
           <ul>
             <li>Repositório <code>leona-agent</code> com regra de tudo commitado e pushado.</li>
             <li>Código do <code>ai-get-knowledge</code> importado como base de estudo.</li>
@@ -212,14 +212,14 @@ a { color: var(--accent); }
           </ul>
         </div>
       </li>
-      <li class="phase">
+      <li class="phase now">
         <div class="badge">1</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Gateway e rastreio</h3><span class="tag next">próxima</span></div>
+          <div class="phase-head"><h3>Gateway e rastreio</h3><span class="tag">no ar</span></div>
           <ul>
-            <li>docker compose com LiteLLM, Langfuse e Postgres, versões fixas.</li>
-            <li><code>.env.example</code> com as chaves de cada provider.</li>
-            <li>Uma chamada de teste aparecendo com custo no Langfuse.</li>
+            <li>docker compose em <code>infra/</code> com LiteLLM, Langfuse v4 e Postgres, versões fixas.</li>
+            <li><code>.env.example</code> e <code>scripts/gen-env.sh</code> para gerar os segredos.</li>
+            <li>Chamada de teste (<code>scripts/smoke-test.sh</code>) aparecendo como trace no Langfuse. Falta a chave de um provider real para ver custo em dólar.</li>
           </ul>
           <p class="done">Pronto quando: uma chamada a Claude e outra a um segundo provider saem pelo mesmo endpoint e aparecem com custo.</p>
         </div>
@@ -227,7 +227,7 @@ a { color: var(--accent); }
       <li class="phase">
         <div class="badge">2</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Primeiro grafo de agentes</h3></div>
+          <div class="phase-head"><h3>Primeiro grafo de agentes</h3><span class="tag next">próxima</span></div>
           <ul>
             <li>Agentes definidos em arquivos (<code>agents/*.md</code>).</li>
             <li>Grafo LangGraph com Coder e Reviewer conversando até aprovar.</li>

@@ -21,4 +21,10 @@ PT-BR, casual. O dono quer entender cada passo: explicar o conceito antes de exe
 ## Estrutura
 
 - `docs/` arquitetura e decisões
+- `infra/` docker compose da fase 1 (LiteLLM, Langfuse, Postgres); ver `infra/README.md`
+- `scripts/` `gen-env.sh` (gera `infra/.env`) e `smoke-test.sh`
 - `ai-get-knowledge/` plataforma IDP + Lab 1 de detecção de anomalias (importado do repo original, tem `CLAUDE.md` próprio)
+
+## Credenciais
+
+Segredos ficam só em `infra/.env` (ignorado). Um resumo de endereços e senhas fica em `~/Desktop/leona-agent-credenciais.txt`, fora do repo. Ao subir um serviço novo, atualizar esse arquivo.

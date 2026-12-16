@@ -1,0 +1,30 @@
+# Catálogo de modelos do gateway. Os agentes pedem pelo nome (model_name),
+# nunca pelo provider: trocar de provider é mudar a linha de baixo.
+model_list:
+  # Modelo de teste, não gasta nada nem precisa de chave.
+  - model_name: mock
+    litellm_params:
+      model: openai/mock
+      api_key: fake
+      mock_response: "ok, o gateway respondeu"
+
+  - model_name: claude-sonnet
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: claude-haiku
+    litellm_params:
+      model: anthropic/claude-haiku-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: gpt
+    litellm_params:
+      model: openai/gpt-4.1
+      api_key: os.environ/OPENAI_API_KEY
+  - model_name: gemini
+    litellm_params:
+      model: gemini/gemini-2.5-pro
+      api_key: os.environ/GEMINI_API_KEY
+
+litellm_settings:
+  success_callback: ["langfuse_otel"]
+  failure_callback: ["langfuse_otel"]
