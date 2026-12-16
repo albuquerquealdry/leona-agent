@@ -1,0 +1,78 @@
+name: ai-get-knowledge
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d   # janela folgada para extrair o dataset na fase 3
+    ports:
+      - "9090:9090"
+    volumes:
+      - ../observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  target-app:
+    build: ../../labs/lab-1-anomaly-detection/apps/target-app
+    container_name: target-app
+    ports:
+      - "127.0.0.1:8001:8000"
+
+  load-generator:
+    image: locustio/locust:2.32.5
+    container_name: load-generator
+    depends_on:
+      - target-app
+    command: -f /mnt/locust/locustfile.py --headless --host http://target-app:8000
+    environment:
+      PERIOD_SECONDS: "1800"   # duração de um "dia" simulado
+      MIN_USERS: "3"
+      MAX_USERS: "30"
+    volumes:
+      - ../../labs/lab-1-anomaly-detection/apps/load-generator:/mnt/locust:ro
+
+  # Só sobe com o profile "chaos" (make chaos-train / chaos-test): a coleta de dados com
+  # falhas é uma decisão explícita, não algo que começa sozinho com o make up.
+  fault-injector:
+    build: ../../labs/lab-1-anomaly-detection/apps/fault-injector
+    container_name: fault-injector
+    profiles: ["chaos"]
+    depends_on:
+      - target-app
+    stop_grace_period: 20s
+    environment:
+      MODE: ${MODE:-train}   # train: sem o tipo reservado | test: inclui a degradação
+      SEED: ${SEED:-42}
+      # ritmo do calendário de falhas (segundos); os defaults são o perfil "normal"
+      INITIAL_DELAY_S: ${INITIAL_DELAY_S:-600}
+      GAP_MIN_S: ${GAP_MIN_S:-300}
+      GAP_MAX_S: ${GAP_MAX_S:-900}
+      DUR_MIN_S: ${DUR_MIN_S:-120}
+      DUR_MAX_S: ${DUR_MAX_S:-360}
+      TARGET: http://target-app:8000
+      EVENTS_PATH: /data/events/events.jsonl
+    volumes:
+      # o ground truth fica no host (fora do git) para a fase 3 ler
+      - ../../labs/lab-1-anomaly-detection/data:/data
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    container_name: grafana
+    depends_on:
+      - prometheus
+    environment:
+      # lab local: acesso anônimo como admin, só em 127.0.0.1
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+
+volumes:
+  prometheus-data:
+  grafana-data:

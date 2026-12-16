@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+site/
+.DS_Store
+
+# datasets e artefatos gerados pelos labs
+labs/*/data/
+labs/*/models/
+*.parquet

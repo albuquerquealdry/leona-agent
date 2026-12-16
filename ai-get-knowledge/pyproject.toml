@@ -1,0 +1,21 @@
+[project]
+name = "ai-get-knowledge"
+version = "0.1.0"
+description = "Plataforma de laboratórios para aprender IA aplicada a infraestrutura"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+portal = [
+    "mkdocs>=1.6",
+    "mkdocs-material>=9.5",
+]
+lab1 = [
+    "numpy",
+    "pandas",
+    "scikit-learn",
+    "matplotlib",
+    "pyarrow",
+    "jupyterlab",
+    "requests",
+]

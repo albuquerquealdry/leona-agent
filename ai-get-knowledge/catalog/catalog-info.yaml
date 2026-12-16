@@ -1,0 +1,29 @@
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: ai-get-knowledge
+  description: Plataforma de laboratórios de IA aplicada a infraestrutura
+spec:
+  owner: albuquerquealdry
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: knowledge-portal
+  description: Portal de conhecimento (MkDocs Material)
+spec:
+  type: website
+  lifecycle: experimental
+  owner: albuquerquealdry
+  system: ai-get-knowledge
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: lab-1-anomaly-detection
+  description: Laboratório 1 — detecção de anomalias em métricas de infra
+spec:
+  type: service
+  lifecycle: experimental
+  owner: albuquerquealdry
+  system: ai-get-knowledge
