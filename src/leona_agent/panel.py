@@ -14,7 +14,7 @@ from pathlib import Path
 import requests
 import yaml
 
-from . import actions, board, connections, guidelines, keys, projects, sandbox, toolkit, toolruntime
+from . import actions, board, connections, guidelines, keys, projects, sandbox, team, toolkit, toolruntime
 from .agents import TOOL_NAMES, effective_grants, load_agent
 from .config import AGENTS_DIR, GATEWAY_KEY, GATEWAY_URL, ROOT, RUNS_DIR
 from .flow import FLOW_NAME, flow_path, list_flows, load_flow, parse_flow
@@ -221,7 +221,7 @@ def project_rows() -> list[dict]:
 
 def projects_meta() -> dict:
     return {"levels": {str(k): {"label": projects.LEVEL_LABEL[k], "gates": v} for k, v in projects.LEVELS.items()},
-            "gate_labels": projects.GATE_LABEL}
+            "gate_labels": projects.GATE_LABEL, "motors": team.MOTORS}
 
 
 def guidelines_get() -> dict:
@@ -378,14 +378,15 @@ def make_handler(port: int):
                     return self._send(200, (approve if m[2] == "approve" else reject)(int(m[1])))
                 if route == "/api/projects":
                     p = projects.create_project(str(body.get("name", "")), str(body.get("description", "")), body.get("requirements") or [],
-                                                level=int(body.get("level", 1)), overrides=body.get("overrides") or {})
-                    return self._send(200, {"ok": True, "name": p.name, "port": p.port, "path": p.path})
+                                                level=int(body.get("level", 1)), overrides=body.get("overrides") or {},
+                                                team=body.get("team") or [])
+                    return self._send(200, {"ok": True, "name": p.name, "port": p.port, "path": p.path, "flow": p.flow})
                 if m := re.fullmatch(r"/api/projects/([a-z0-9-]+)/stop", route):
                     return self._send(200, actions.stop_app(m[1]))
                 if m := re.fullmatch(r"/api/projects/([a-z0-9-]+)", route):
                     p = projects.update_project(m[1], description=body.get("description"), requirements=body.get("requirements"),
-                                                level=body.get("level"), overrides=body.get("overrides"))
-                    return self._send(200, {"ok": True, "gates": p.gates})
+                                                level=body.get("level"), overrides=body.get("overrides"), team=body.get("team"))
+                    return self._send(200, {"ok": True, "gates": p.gates, "flow": p.flow, "team": p.team})
                 if route == "/api/guidelines":
                     return self._send(200, guidelines_save(body))
                 if m := re.fullmatch(r"/api/projects/([a-z0-9-]+)/guidelines", route):

@@ -1,15 +1,17 @@
 "use client";
 import { useState } from "react";
 import { api } from "@/lib/api";
-import type { Gate, Project, ProjectsMeta, Requirement } from "@/lib/types";
+import type { Agent, Gate, Project, ProjectsMeta, Requirement, TeamMember } from "@/lib/types";
+import { TeamEditor } from "@/components/TeamEditor";
 
 const GATES: Gate[] = ["plan", "sandbox", "deliver"];
 
-export function ProjectForm({ initial, meta, onSaved, onCancel }: { initial?: Project; meta: ProjectsMeta; onSaved: () => void; onCancel?: () => void }) {
+export function ProjectForm({ initial, meta, agents, onSaved, onCancel }: { initial?: Project; meta: ProjectsMeta; agents: Agent[]; onSaved: () => void; onCancel?: () => void }) {
   const isNew = !initial;
   const [name, setName] = useState(initial?.name ?? ""), [desc, setDesc] = useState(initial?.description ?? "");
   const [reqs, setReqs] = useState<Requirement[]>(initial?.requirements?.length ? initial.requirements : [{ text: "", accept: "" }]);
   const [level, setLevel] = useState(initial?.level ?? 1), [gates, setGates] = useState<Record<Gate, boolean>>(initial?.gates ?? meta.levels["1"].gates);
+  const [team, setTeam] = useState<TeamMember[]>(initial?.team ?? []);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null), [busy, setBusy] = useState(false);
 
   const pickLevel = (l: number) => { setLevel(l); setGates({ ...meta.levels[String(l)].gates }); };
@@ -19,7 +21,8 @@ export function ProjectForm({ initial, meta, onSaved, onCancel }: { initial?: Pr
   const save = async () => {
     setBusy(true);
     try {
-      const body = { name, description: desc, level, overrides, requirements: reqs.filter((r) => r.text.trim()) };
+      const body = { name, description: desc, level, overrides, requirements: reqs.filter((r) => r.text.trim()),
+        team: team.map((m) => ({ ...m, area: m.area.map((a) => a.trim()).filter(Boolean) })) };
       await api(isNew ? "/api/projects" : `/api/projects/${initial!.name}`, body);
       setMsg({ ok: true, text: isNew ? "Projeto criado." : "Salvo." }); onSaved();
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
@@ -46,6 +49,8 @@ export function ProjectForm({ initial, meta, onSaved, onCancel }: { initial?: Pr
         ))}
         <div><button className="btn ghost sm" onClick={() => setReqs((x) => [...x, { text: "", accept: "" }])}>+ Requisito</button></div>
       </div>
+
+      <TeamEditor team={team} setTeam={setTeam} agents={agents} motors={meta.motors} manager={initial?.manager ?? "gerente"} />
 
       <div className="group"><b>Autonomia</b>
         <div className="seg">{[0, 1, 2, 3].map((l) => (

@@ -63,7 +63,7 @@ def test_passo_harness_no_fluxo_registra_custo_pela_chave(fake_bin, tmp_path, mo
         def diff(self): return ""
 
     (tmp_path / "wt").mkdir(exist_ok=True)
-    monkeypatch.setattr(harness, "run", lambda spec, cwd: (0, "ok"))
+    monkeypatch.setattr(harness, "run", lambda spec, cwd, log_path=None: (0, "ok"))
     monkeypatch.setattr(harness, "resolve", lambda *a, **k: harness.Spec("fake", ["x"], {}, 5))
     final = dev.build_dev_graph(Ws(), f).invoke({"run_id": "t", "task": "x", "plan": "", "tests_ok": False, "test_output": "", "review": "", "approved": False,
         "iteration": 0, "steps": 0, "notes": {}, "max_iterations": 3, "max_cost_usd": 1.0, "cost_usd": 0.0, "cost_by_agent": {}, "transcript": []})

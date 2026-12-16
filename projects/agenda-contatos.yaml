@@ -1,0 +1,35 @@
+name: agenda-contatos
+description: 'Página de contato com API: o visitante manda nome, e-mail e mensagem;
+  o dono vê a lista.'
+path: /Users/leona/leona-projects/agenda-contatos
+port: 8102
+level: 2
+overrides: {}
+flow: projeto-time
+remote: null
+requirements:
+- id: R1
+  text: página inicial com formulário de contato (nome, e-mail, mensagem) que envia
+    para a API
+  accept: GET / responde 200 e o HTML tem um form com os 3 campos
+- id: R2
+  text: POST /api/contatos salva um contato e GET /api/contatos lista todos
+  accept: teste pytest cria e depois lista
+- id: R3
+  text: e-mail inválido é recusado
+  accept: POST com e-mail sem @ responde 422
+manager: gerente
+team:
+- papel: front
+  agente: gato-front
+  area:
+  - web/**
+  motor: openhands
+- papel: back
+  agente: gato-back
+  area:
+  - app/**
+  - tests/**
+  - Dockerfile
+  - requirements.txt
+  motor: openhands

@@ -3,6 +3,7 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LABELS="com.leona.agent com.leona.panel"
+[ "${1:-}" = "--uninstall" ] || (cd "$ROOT" && uv sync -q)   # os serviços chamam .venv/bin/leona direto
 for label in $LABELS; do
   PLIST="$HOME/Library/LaunchAgents/$label.plist"
   launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true

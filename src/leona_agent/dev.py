@@ -17,6 +17,7 @@ from .agents import effective_grants, load_agent
 from .toolruntime import Runtime
 from .flow import Flow, load_flow
 from . import harness as harness_mod
+from . import team as team_mod
 from .keys import spend_of
 from .llm import Reply, ask, ask_tools
 from .workspace import TOOLS, Workspace
@@ -112,7 +113,7 @@ def gate_steps(flow: Flow, gates: dict[str, bool]) -> dict[str, str]:
     return out
 
 
-def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | None = None, pause_before=(), sandbox_up=None):
+def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | None = None, pause_before=(), sandbox_up=None, team=None):
     flow = flow or load_flow("dev")
 
     def can_continue(state: DevState) -> bool:
@@ -225,7 +226,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
             before = spend_of(agent.name)
             try:
                 spec = harness_mod.resolve(st["harness"], agent, msg)
-                code, out = harness_mod.run(spec, ws.root)
+                code, out = harness_mod.run(spec, ws.root, log_path=ws.root.parent / f"harness-{name}-{it}.log")
                 text = f"[{st['harness']} saiu com código {code}]\n{out}"
             except harness_mod.HarnessUnavailable as e:
                 text = f"ERRO: {e}"
@@ -244,14 +245,28 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                  "cost_usd": 0.0, "tokens_in": 0, "tokens_out": 0}]}
         return node
 
+    def run_member_harness(member, msg, log_path):
+        """Membro com motor OpenHands: roda no container isolado; custo = quanto a chave do gatinho gastou."""
+        before = spend_of(member.name)
+        try:
+            spec = harness_mod.resolve(team_mod.HARNESS_FOR["openhands"], member, msg)
+            code, out = harness_mod.run(spec, ws.root, log_path=log_path)
+            text = f"[OpenHands saiu com código {code}] {harness_mod.summary(out)}"
+        except harness_mod.HarnessUnavailable as e:
+            text = f"ERRO: {e}"
+        return Reply(text, max(0.0, spend_of(member.name) - before), 0, 0)
+
     def make_manager(name, st):
         """Gerente: organiza o time num quadro de tarefas. Rodadas: gerente decide -> time executa o que está pronto -> gerente revisa."""
-        team = list(st["team"])
+        proj_team = st["team"] == "projeto"
+        specs = {m["agente"]: m for m in (team or [])} if proj_team else \
+            {n: {"papel": n, "agente": n, "area": [], "motor": "nativo"} for n in st["team"]}
+        team_names = list(specs)
         tools = [
             {"type": "function", "function": {"name": "create_task", "description": "Cria uma tarefa no quadro para um membro do time.", "parameters": {
                 "type": "object", "properties": {"title": {"type": "string", "description": "título curto"},
                                                  "description": {"type": "string", "description": "o que fazer e o que trazer de volta"},
-                                                 "assignee": {"type": "string", "enum": team, "description": "quem faz"},
+                                                 "assignee": {"type": "string", "enum": team_names or ["ninguem"], "description": "quem faz"},
                                                  "depends_on": {"type": "array", "items": {"type": "integer"}, "description": "números das tarefas de que esta depende"}},
                 "required": ["title", "description", "assignee"]}}},
             {"type": "function", "function": {"name": "review_task", "description": "Revisa uma tarefa em review: aceitar ou mandar refazer.", "parameters": {
@@ -266,9 +281,22 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
         def node(state):
             mgr, run_id = load_agent(st["agent"]), state["run_id"]
             max_rounds, max_tasks = int(st.get("max_rounds", 4)), int(st.get("max_tasks", 8))
-            members = {n: load_agent(n) for n in team}
-            roster = "\n".join(f"- {n}: {a.role or 'sem descrição'} (ferramentas: "
-                               f"{', '.join(g['tool'] for g in effective_grants(a) if g['policy'] != 'deny') or 'só conversa'})" for n, a in members.items())
+            if not specs:
+                msg = "Este fluxo usa o time do projeto, mas o projeto não tem time. Cadastre os gatinhos em Projetos > Time."
+                return {"iteration": state["iteration"] + 1, "notes": {st.get("output", name): msg, "gerente_finalizou": ""},
+                        "transcript": [{"step": state["iteration"] + 1, "agent": st["agent"], "text": "ERRO: " + msg, "cost_usd": 0.0, "tokens_in": 0, "tokens_out": 0}]}
+            members = {n: load_agent(n) for n in team_names}
+
+            def roster_of(n, a):
+                m = specs[n]
+                if proj_team:
+                    return team_mod.roster_line(m, a.role)
+                return (f"- {n}: {a.role or 'sem descrição'} (ferramentas: "
+                        f"{', '.join(g['tool'] for g in effective_grants(a) if g['policy'] != 'deny') or 'só conversa'})")
+            roster = "\n".join(roster_of(n, a) for n, a in members.items())
+            if proj_team:
+                roster += ("\n\nCada membro SÓ consegue alterar arquivos da própria área (o que sair dela é desfeito). "
+                           "Distribua pelo papel e pela área; se algo cruza áreas, quebre em uma tarefa para cada membro e use depends_on.")
             by_agent, cost, trans, it = dict(state["cost_by_agent"]), state["cost_usd"], [], state["iteration"] + 1
             done = {"summary": None}
 
@@ -283,7 +311,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                     if len(board.tasks(run_id)) >= max_tasks:
                         return f"ERRO: o quadro já tem {max_tasks} tarefas (limite). Revise as que voltaram ou finalize."
                     if a.get("assignee") not in members:
-                        return f"ERRO: '{a.get('assignee')}' não está no time. Time: {', '.join(team)}."
+                        return f"ERRO: '{a.get('assignee')}' não está no time. Time: {', '.join(team_names)}."
                     if not str(a.get("title", "")).strip():
                         return "ERRO: a tarefa precisa de título."
                     t = board.add(run_id, str(a["title"]), str(a.get("description", "")), a["assignee"], a.get("depends_on") or [])
@@ -317,6 +345,11 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                 if cost >= state["max_cost_usd"]:
                     break
                 ctx = (f"Pedido do dono:\n{state['task']}\n\nSeu time:\n{roster}\n\nQuadro de tarefas:\n{board.text(run_id)}")
+                if state.get("plan"):
+                    ctx += f"\n\nPlano aprovado (siga-o ao criar as tarefas):\n{state['plan']}"
+                if state.get("review") and not state.get("approved"):
+                    ctx += f"\n\nO REVISOR rejeitou a entrega anterior:\n{state['review'][-2000:]}\nCrie tarefas para resolver o que ele apontou."
+                ctx += sandbox_msg(state)
                 if state.get("guard_report") and not state.get("guard_ok", True):
                     ctx += f"\n\nO GUARDIÃO devolveu o trabalho do time (definição de pronto):\n{state['guard_report']}\nCrie tarefas para corrigir."
                 if not state["tests_ok"] and state["test_output"]:
@@ -338,13 +371,32 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                     for d in deps:
                         if d:
                             msg += f"\n\nResultado da tarefa #{d['num']} ({d['assignee']}): {d['result'][:1500]}"
+                    spec = specs[t["assignee"]]
+                    area = spec["area"]
+                    if area:
+                        msg += (f"\n\nSeu papel: {spec['papel']}. Sua ÁREA: {', '.join(area)}. Só altere arquivos dentro dela: "
+                                "o que você mexer fora será desfeito automaticamente.")
                     msg += f"\n\nPasta do projeto: {ws.workdir}\nAo terminar, responda com o resultado: o que você fez ou o que trouxe."
-                    m_tools, _, m_eff = _tools_for(member, default_all=False)
-                    if m_tools:
-                        reply = ask_tools(m_eff, msg, run_id=run_id, step=it, tools=m_tools, call_tool=lambda n, a, m=m_eff: rt.call(m, n, a),
-                                          spent_by_agent=by_agent.get(member.name, 0.0))
+                    before = team_mod.snapshot(ws.root) if area else None
+                    if spec["motor"] == "openhands":
+                        reply = run_member_harness(member, msg, ws.root.parent / f"harness-t{t['num']}-{t['attempts'] + 1}.log")
                     else:
-                        reply = ask(member, msg, run_id=run_id, step=it, spent_by_agent=by_agent.get(member.name, 0.0))
+                        # no time do projeto, quem é nativo e não tem permissão nenhuma ganha as ferramentas locais (é um programador)
+                        m_tools, _, m_eff = _tools_for(member, default_all=proj_team)
+                        if m_tools:
+                            def guarded(n, a, m=m_eff, area=area):
+                                if area and n == "write_file" and not team_mod.in_area(str(a.get("path", "")), area):
+                                    return f"ERRO: {a.get('path')} está fora da sua área ({', '.join(area)}). Peça ao gerente para outro membro fazer."
+                                return rt.call(m, n, a)
+                            reply = ask_tools(m_eff, msg, run_id=run_id, step=it, tools=m_tools, call_tool=guarded,
+                                              spent_by_agent=by_agent.get(member.name, 0.0))
+                        else:
+                            reply = ask(member, msg, run_id=run_id, step=it, spent_by_agent=by_agent.get(member.name, 0.0))
+                    if area:
+                        inside, reverted = team_mod.enforce(ws.root, before, area)
+                        if reverted:
+                            reply = Reply(reply.text + f"\n\n[leona] DESFEITO por estar fora da área de {member.name} ({', '.join(area)}): "
+                                          + ", ".join(reverted[:20]), reply.cost_usd, reply.tokens_in, reply.tokens_out)
                     board.update(run_id, t["num"], status="review", result=reply.text[:6000])
                     record(member.name, reply)
             finished = done["summary"] is not None

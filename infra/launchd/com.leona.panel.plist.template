@@ -4,7 +4,7 @@
 <dict>
   <key>Label</key><string>com.leona.panel</string>
   <key>ProgramArguments</key>
-  <array><string>@UV@</string><string>run</string><string>--project</string><string>@ROOT@</string><string>leona</string><string>panel</string></array>
+  <array><string>@ROOT@/.venv/bin/leona</string><string>panel</string></array>
   <key>WorkingDirectory</key><string>@ROOT@</string>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
   <key>RunAtLoad</key><true/>

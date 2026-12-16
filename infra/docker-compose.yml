@@ -154,6 +154,21 @@ services:
       - ./gateway/config.yaml:/app/config.yaml:ro
     ports:
       - 127.0.0.1:${LITELLM_PORT:-4000}:4000
+    networks: [default, agentes]
+
+  # Proxy de saída dos gatinhos que rodam em container (OpenHands). Só ele tem internet; só domínios da allowlist.
+  egress:
+    build: ./egress
+    image: leona-egress:1
+    restart: unless-stopped
+    networks: [default, agentes]
+
+# Rede interna (sem rota para fora nem para o host): os containers do OpenHands só alcançam litellm e egress.
+networks:
+  default: {}
+  agentes:
+    name: leona-agentes
+    internal: true
 
 volumes:
   postgres_data:

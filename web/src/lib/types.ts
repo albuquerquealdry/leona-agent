@@ -31,9 +31,11 @@ export type Requirement = { id?: string; text: string; accept: string };
 export type Project = {
   name: string; description: string; path: string; port: number; level: number; overrides: Partial<Record<Gate, boolean>>; flow: string;
   remote: string | null; requirements: Requirement[]; gates: Record<Gate, boolean>; level_label: string;
-  app: { running: boolean; url: string | null; docker: boolean }; jobs: number[];
+  app: { running: boolean; url: string | null; docker: boolean }; jobs: number[]; manager: string; team: TeamMember[];
 };
-export type ProjectsMeta = { levels: Record<string, { label: string; gates: Record<Gate, boolean> }>; gate_labels: Record<Gate, string> };
+export type Motor = "openhands" | "nativo";
+export type TeamMember = { papel: string; agente: string; area: string[]; motor: Motor };
+export type ProjectsMeta = { levels: Record<string, { label: string; gates: Record<Gate, boolean> }>; gate_labels: Record<Gate, string>; motors: Record<Motor, string> };
 
 export type Policy = "deny" | "ask" | "allow";
 export type Grant = { tool: string; policy: Policy; connection?: string | null; scope?: { repos?: string[]; domains?: string[] }; limit_per_job?: number | null };

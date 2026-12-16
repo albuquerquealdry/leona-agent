@@ -74,7 +74,8 @@ def run_dev(task: str, workdir: str = ".", max_iter: int | None = None, max_cost
 
     final: dict = state
     seen = len(state["transcript"])
-    for update in build_dev_graph(ws, flow, start=start, pause_before=set(pause_map), sandbox_up=sandbox_up).stream(state, stream_mode="values"):
+    for update in build_dev_graph(ws, flow, start=start, pause_before=set(pause_map), sandbox_up=sandbox_up,
+                                 team=project.team if project else None).stream(state, stream_mode="values"):
         final = update
         if len(final["transcript"]) > seen:
             for t in final["transcript"][seen:-1]:   # um passo (ex: gerente) pode trazer várias falas de uma vez

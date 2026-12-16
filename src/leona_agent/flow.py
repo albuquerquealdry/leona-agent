@@ -6,7 +6,7 @@ Tipos de passo:
   harness harness externo (ex: openhands, de harnesses.yaml) altera o worktree, com o modelo e a chave do `agent` -> next
   tests   roda o pytest (sem modelo)                   -> on_pass / on_fail
   manager um GERENTE quebra o pedido em tarefas num quadro, distribui para o `team`, revisa e pede refação -> next
-            team: [agentes]   max_rounds: rodadas de gestão (padrão 4)   max_tasks: tarefas no quadro (padrão 8)
+            team: [agentes] ou `projeto` (usa o time do projeto, com papel/área/motor)   max_rounds: rodadas de gestão (padrão 4)   max_tasks: tarefas no quadro (padrão 8)
   guardian o GUARDIÃO confere a definição de pronto das diretrizes (sem modelo) -> on_pass / on_fail
   sandbox constrói e sobe o app do projeto em Docker (sem modelo); se falhar, o log volta ao coder -> on_pass / on_fail
   review  agente aprova ou reprova o diff              -> on_approve / on_reject
@@ -72,8 +72,10 @@ def parse_flow(text: str) -> Flow:
                 errors.append(f"{name}: harness {st.get('harness')!r} não está em harnesses.yaml")
         if kind == "manager":
             team = st.get("team") or []
-            if not team:
-                errors.append(f"{name}: o gerente precisa de um time (team: [agentes])")
+            if team == "projeto":   # o time vem do projeto (projects/<nome>.yaml), resolvido na hora de rodar
+                team = []
+            elif not team:
+                errors.append(f"{name}: o gerente precisa de um time (team: [agentes] ou team: projeto)")
             for member in team:
                 if member == st.get("agent"):
                     errors.append(f"{name}: o gerente não pode estar no próprio time")

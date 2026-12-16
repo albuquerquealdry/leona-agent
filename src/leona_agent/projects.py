@@ -11,6 +11,7 @@ from pathlib import Path
 
 import yaml
 
+from . import team as team_mod
 from .config import ROOT
 
 PROJECTS_DIR = ROOT / "projects"
@@ -45,6 +46,8 @@ class Project:
     overrides: dict = field(default_factory=dict)
     flow: str = "projeto"
     remote: str | None = None
+    manager: str = "gerente"
+    team: list[dict] = field(default_factory=list)   # [{papel, agente, area: [globs], motor}] ver team.py
 
     @property
     def gates(self) -> dict[str, bool]:
@@ -60,7 +63,8 @@ class Project:
 
     def as_dict(self) -> dict:
         return {"name": self.name, "description": self.description, "path": self.path, "port": self.port, "level": self.level,
-                "overrides": self.overrides, "flow": self.flow, "remote": self.remote, "requirements": self.requirements}
+                "overrides": self.overrides, "flow": self.flow, "remote": self.remote, "requirements": self.requirements,
+                "manager": self.manager, "team": self.team}
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -119,13 +123,15 @@ def free_port() -> int:
 
 
 def create_project(name: str, description: str = "", requirements: list[dict] | None = None, level: int = 1,
-                   overrides: dict | None = None, flow: str = "projeto") -> Project:
+                   overrides: dict | None = None, flow: str | None = None, team: list[dict] | None = None, manager: str = "gerente") -> Project:
     f = _file(name)
     if f.exists():
         raise ValueError(f"já existe o projeto {name}")
     overrides = overrides or {}
     _check(level, overrides)
     reqs = _normalize_requirements(requirements or [])
+    members = team_mod.normalize(team, manager)
+    flow = flow or ("projeto-time" if members else "projeto")
     path = projects_home() / name
     if path.exists() and any(path.iterdir()):
         raise ValueError(f"a pasta {path} já existe e não está vazia")
@@ -136,14 +142,23 @@ def create_project(name: str, description: str = "", requirements: list[dict] | 
     (path / "REQUISITOS.md").write_text("# Requisitos\n\n" + "\n".join(f"- **{r['id']}**: {r['text']}" + (f"  \n  Aceite: {r['accept']}" if r["accept"] else "") for r in reqs) + "\n")
     _git(path, "add", "-A")
     _git(path, "commit", "-q", "-m", "projeto criado pelo leona-agent")
-    p = Project(name=name, path=str(path), port=free_port(), description=description, requirements=reqs, level=level, overrides=overrides, flow=flow)
+    p = Project(name=name, path=str(path), port=free_port(), description=description, requirements=reqs, level=level, overrides=overrides, flow=flow,
+                manager=manager, team=members)
     save_project(p)
     return p
 
 
 def update_project(name: str, *, description: str | None = None, requirements: list[dict] | None = None, level: int | None = None,
-                   overrides: dict | None = None) -> Project:
+                   overrides: dict | None = None, team: list[dict] | None = None, flow: str | None = None) -> Project:
     p = load_project(name)
+    if team is not None:
+        p.team = team_mod.normalize(team, p.manager)
+        if flow is None and p.flow in ("projeto", "projeto-time"):   # fluxo padrão acompanha: com time, gerente distribui
+            p.flow = "projeto-time" if p.team else "projeto"
+    if flow is not None:
+        from .flow import load_flow
+        load_flow(flow)   # valida antes de gravar
+        p.flow = flow
     if description is not None:
         p.description = description
     if requirements is not None:

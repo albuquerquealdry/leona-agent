@@ -11,6 +11,9 @@ from .config import GATEWAY_KEY, GATEWAY_URL
 from .keys import key_for
 
 _clients: dict[str, OpenAI] = {}
+# Teto de cada chamada ao gateway. O padrão da biblioteca é 600 s x 3 tentativas internas (até 30 min pendurado);
+# aqui é uma tentativa de até LEONA_LLM_TIMEOUT e quem repete é o _create, com espera (RETRY_WAITS).
+LLM_TIMEOUT = float(os.environ.get("LEONA_LLM_TIMEOUT", "240"))
 
 
 def _client_for(agent: Agent) -> OpenAI:
@@ -19,7 +22,7 @@ def _client_for(agent: Agent) -> OpenAI:
     # com modelo forçado (avaliação) a chave do agente não vale: ela só libera o modelo original
     key = (GATEWAY_KEY if _agents.MODEL_OVERRIDE else key_for(agent.name)) or GATEWAY_KEY or "sem-chave"
     if key not in _clients:
-        _clients[key] = OpenAI(base_url=GATEWAY_URL, api_key=key)
+        _clients[key] = OpenAI(base_url=GATEWAY_URL, api_key=key, timeout=LLM_TIMEOUT, max_retries=0)
     return _clients[key]
 
 
