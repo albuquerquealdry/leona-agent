@@ -6,8 +6,9 @@ temperature: 0.2
 budget_usd: 0.05
 daily_budget_usd: 0.5
 role: Escreve a função pedida (só texto)
+tools: []
 cat:
-  shape: box
+  shape: round
   pattern: none
   accessory: headphones
 ---

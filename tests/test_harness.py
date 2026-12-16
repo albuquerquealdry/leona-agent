@@ -74,3 +74,22 @@ def test_fluxo_com_harness_inexistente_nao_valida():
     with pytest.raises(ValueError) as e:
         parse_flow("start: h\nsteps:\n  h: {type: harness, harness: nao-existe, agent: dev-coder, next: end}\n")
     assert "harnesses.yaml" in str(e.value)
+
+
+def test_saida_zero_com_erro_no_json_conta_como_falha(tmp_path, monkeypatch):
+    """O OpenHands real sai com 0 mesmo quando o modelo recusa a chamada. A saída entrega o erro."""
+    exe = tmp_path / "fakehands"
+    exe.write_text('#!/bin/sh\necho \'{"source": "environment", "code": "LLMBadRequestError", "detail": "gemini does not support parameters"}\'\nexit 0\n')
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    table = {"f": {"command": ["fakehands"], "fail_patterns": ['"code": "[A-Za-z]*Error']}}
+    spec = harness.resolve("f", load_agent("dev-coder"), "x", table=table)
+    work = tmp_path / "wt"; work.mkdir()
+    code, out = harness.run(spec, work)
+    assert code == 1 and "ERRO detectado pelo leona" in out and "LLMBadRequestError" in out
+
+
+def test_harness_real_do_repo_valida_e_aponta_o_fluxo_certo():
+    from leona_agent.flow import load_flow
+    assert load_flow("dev-openhands").steps["coder"]["harness"] == "openhands"
+    assert "authlib" in harness.load_harnesses()["openhands"]["install_hint"]

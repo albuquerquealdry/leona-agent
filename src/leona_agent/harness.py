@@ -1,5 +1,6 @@
 """Harnesses externos (OpenHands etc.) como passo do fluxo, com comandos de uma lista fixa (harnesses.yaml)."""
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -26,6 +27,7 @@ class Spec:
     argv: list[str]
     env: dict[str, str]
     timeout: int
+    fail_patterns: tuple = ()
 
 
 def load_harnesses() -> dict[str, dict]:
@@ -44,7 +46,7 @@ def resolve(name: str, agent: Agent, task: str, *, gateway_url: str = GATEWAY_UR
         raise HarnessUnavailable(f"{argv[0]} não está instalado. Instale com: {h.get('install_hint', 'veja a documentação')}")
     argv[0] = exe
     env = {k: str(v).format(**values) for k, v in (h.get("env") or {}).items()}
-    return Spec(name, argv, env, int(h.get("timeout", 600)))
+    return Spec(name, argv, env, int(h.get("timeout", 600)), tuple(h.get("fail_patterns") or ()))
 
 
 def run(spec: Spec, cwd: Path) -> tuple[int, str]:
@@ -55,4 +57,11 @@ def run(spec: Spec, cwd: Path) -> tuple[int, str]:
             r = subprocess.run(spec.argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=spec.timeout)
         except subprocess.TimeoutExpired:
             return 124, f"ERRO: {spec.name} passou de {spec.timeout}s e foi interrompido"
-    return r.returncode, (r.stdout + r.stderr)[-MAX_OUTPUT:]
+    full = r.stdout + r.stderr
+    code = r.returncode
+    for pat in spec.fail_patterns:   # falha silenciosa: saiu 0, mas a saída mostra que não funcionou
+        m = re.search(pat, full)
+        if code == 0 and m:
+            code = 1
+            full += f"\nERRO detectado pelo leona (padrão {pat!r}): {full[max(0, m.start() - 40): m.end() + 260]}"
+    return code, full[-MAX_OUTPUT:]

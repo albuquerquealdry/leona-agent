@@ -278,11 +278,11 @@ a { color: var(--accent); }
           <div class="phase-head"><h3>Deploy e maturidade</h3><span class="tag">no ar, com pendências</span></div>
           <ul>
             <li><b>Deploy com gate e rollback</b>: <code>scripts/deploy.sh</code> puxa a main, roda testes, gera o front, reinicia os serviços e confere. Se qualquer etapa falhar, volta ao commit anterior sozinho. Testado em repositórios de mentira. CI do GitHub em <code>.github/workflows/ci.yml</code>.</li>
-            <li><b>Passo harness</b>: <code>type: harness</code> chama um programa externo de uma lista fixa (<code>harnesses.yaml</code>) com o modelo e a chave do gatinho, então custo e budget continuam valendo. OpenHands já está configurado ali; falta instalar.</li>
+            <li><b>Passo harness com OpenHands, funcionando</b>: <code>type: harness</code> chama um programa externo de uma lista fixa (<code>harnesses.yaml</code>) com o modelo e a chave do gatinho, então custo e budget continuam valendo. OpenHands 1.16 instalado; o fluxo <code>dev-openhands</code> rodou uma tarefa real de ponta a ponta (planner, OpenHands, pytest, reviewer) por US$ 0,025, com 12 testes passando.</li>
             <li><b>Fallback no gateway</b>: se um modelo falhar, o LiteLLM tenta o próximo sozinho (hoje entre os dois Gemini; o ideal é cruzar providers).</li>
             <li><b>Avaliações</b>: <code>leona eval run</code> roda casos fixos com testes escondidos que o agente não consegue ler; <code>leona eval compare</code> avisa se trocar de modelo piorou.</li>
           </ul>
-          <p class="done">Pendente: instalar o OpenHands (precisa de disco), testar o fallback e rodar a primeira avaliação ao vivo (precisam do gateway), e marcar o CI como obrigatório nas regras de branch do GitHub.</p>
+          <p class="done">Pendente: testar o fallback e rodar a primeira avaliação ao vivo (comparando o Coder caseiro com o OpenHands), e marcar o CI como obrigatório nas regras de branch do GitHub.</p>
         </div>
       </li>
             <li>Passo <code>harness</code>: OpenHands (ou outro) no lugar do Coder caseiro, ainda a pesquisar.</li>

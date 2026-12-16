@@ -12,7 +12,7 @@ tools:
 - write_file
 - run_tests
 cat:
-  shape: round
+  shape: pointy
   pattern: stripes
   accessory: headphones
 ---

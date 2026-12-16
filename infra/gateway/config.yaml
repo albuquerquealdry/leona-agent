@@ -29,5 +29,8 @@ router_settings:
     - gemini-next: [gemini-flash]
 
 litellm_settings:
+  # Clientes no estilo OpenAI (ex: OpenHands) mandam parâmetros que o Gemini não aceita (prompt_cache_key).
+  # Em vez de devolver erro 400, o gateway descarta o que o provider não suporta.
+  drop_params: true
   success_callback: ["langfuse_otel"]
   failure_callback: ["langfuse_otel"]

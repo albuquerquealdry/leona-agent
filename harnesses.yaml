@@ -6,11 +6,14 @@
 #
 # Para ligar o OpenHands:  uv tool install openhands --python 3.12   (precisa de algumas centenas de MB livres)
 openhands:
-  description: OpenHands CLI em modo headless, falando com o gateway (custo e budget do agente valem)
-  command: ["openhands", "--headless", "--override-with-envs", "-t", "{task}"]
+  description: OpenHands CLI 1.16 em modo headless, falando com o gateway (custo e budget do gatinho valem)
+  command: ["openhands", "--headless", "--json", "--override-with-envs", "--exit-without-confirmation", "-t", "{task}"]
   env:
     LLM_MODEL: "openai/{model}"
     LLM_BASE_URL: "{gateway_url}"
     LLM_API_KEY: "{agent_key}"
+    OPENHANDS_SUPPRESS_BANNER: "1"
   timeout: 900
-  install_hint: "uv tool install openhands --python 3.12"
+  # O OpenHands sai com código 0 mesmo quando o modelo recusa a chamada. Estes padrões na saída contam como falha.
+  fail_patterns: ['"code": "[A-Za-z]*Error', 'Traceback \(most recent call last\)']
+  install_hint: "uv tool install openhands --python 3.12 --with authlib   (o pacote vem sem a dependência authlib)"
