@@ -23,3 +23,6 @@ packages = ["src/leona_agent"]
 dev = [
     "pytest==9.0.2",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

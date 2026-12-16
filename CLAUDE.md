@@ -25,8 +25,11 @@ PT-BR, casual. O dono quer entender cada passo: explicar o conceito antes de exe
 - `scripts/` `gen-env.sh` (gera `infra/.env`) e `smoke-test.sh`
 - `agents/` um arquivo por agente (frontmatter com modelo, max_tokens, temperatura, budget_usd + prompt de sistema)
 - `src/leona_agent/` loader de agentes, cliente do gateway, grafo LangGraph e CLI (`uv run leona run "tarefa"`)
-- `tests/` testes do grafo sem chamar modelo (`uv run pytest`)
-- `runs/` saída de cada rodada (ignorado pelo git)
+- `src/leona_agent/workspace.py` worktree git isolado + ferramentas do modelo (só ler/escrever no worktree e `run_tests`; nunca comando livre)
+- `src/leona_agent/dev.py` grafo Planner, Coder, Tester (pytest), Reviewer
+- `examples/` projetos-alvo para os agentes trabalharem
+- `tests/` testes sem chamar modelo (`uv run pytest`)
+- `runs/` saída de cada rodada (ignorado pelo git). Cada `leona dev` também cria a branch local `leona/<id>`, que não é enviada ao remoto; descartar com o comando impresso no fim da rodada.
 - `ai-get-knowledge/` plataforma IDP + Lab 1 de detecção de anomalias (importado do repo original, tem `CLAUDE.md` próprio)
 
 ## Credenciais

@@ -224,10 +224,10 @@ a { color: var(--accent); }
           <p class="done">Pronto quando: uma chamada a Claude e outra a um segundo provider saem pelo mesmo endpoint e aparecem com custo.</p>
         </div>
       </li>
-      <li class="phase now">
+      <li class="phase">
         <div class="badge">2</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Primeiro grafo de agentes</h3><span class="tag">no ar</span></div>
+          <div class="phase-head"><h3>Primeiro grafo de agentes</h3><span class="tag">concluída</span></div>
           <ul>
             <li>Agentes definidos em arquivos (<code>agents/coder.md</code>, <code>agents/reviewer.md</code>): modelo, prompt e orçamento.</li>
             <li>Grafo LangGraph com Coder e Reviewer conversando até aprovar, com limite de iterações e teto de custo. Rodar: <code>uv run leona run "tarefa"</code>.</li>
@@ -236,14 +236,14 @@ a { color: var(--accent); }
           <p class="done">Pronto quando: dou uma tarefa pequena e vejo os dois agentes iterando e o custo da rodada.</p>
         </div>
       </li>
-      <li class="phase">
+      <li class="phase now">
         <div class="badge">3</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Agentes de código reais</h3><span class="tag next">próxima</span></div>
+          <div class="phase-head"><h3>Agentes de código reais</h3><span class="tag">no ar</span></div>
           <ul>
-            <li>Claude Code e/ou OpenHands headless dentro de um git worktree por tarefa.</li>
-            <li>Planner, Coder, Tester e Reviewer no mesmo grafo.</li>
-            <li>Primeiros agentes expostos por A2A para o grafo chamar.</li>
+            <li>Cada tarefa roda num git worktree próprio, em branch <code>leona/&lt;id&gt;</code>. O <code>main</code> nunca é tocado.</li>
+            <li>Planner, Coder (com ferramentas restritas ao worktree), Tester (pytest de verdade, sem modelo) e Reviewer no mesmo grafo. Rodar: <code>uv run leona dev "tarefa" --workdir pasta</code>.</li>
+            <li>Ficou para depois: Claude Code/Codex/OpenHands como agentes e a exposição por A2A. Só valem quando houver um agente de outro framework para plugar.</li>
           </ul>
           <p class="done">Pronto quando: uma tarefa simples vira um diff com testes passando, sem eu tocar no código.</p>
         </div>
@@ -251,7 +251,7 @@ a { color: var(--accent); }
       <li class="phase">
         <div class="badge">4</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Do ticket ao PR</h3></div>
+          <div class="phase-head"><h3>Do ticket ao PR</h3><span class="tag next">próxima</span></div>
           <ul>
             <li>Gatilho por webhook (issue do GitHub ou ticket do Jira).</li>
             <li>Fila de jobs, execução em segundo plano, pausa para minha aprovação.</li>

@@ -1,0 +1,57 @@
+"""O worktree é a única superfície que o modelo toca: testa isolamento e ferramentas."""
+import subprocess
+
+import pytest
+
+from leona_agent.workspace import Workspace
+
+
+@pytest.fixture
+def ws(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "proj" / "tests").mkdir(parents=True)
+    (repo / "proj" / "tests" / "test_ok.py").write_text("def test_ok():\n    assert 1 + 1 == 2\n")
+    for cmd in (["init", "-q", "-b", "main"], ["add", "-A"],
+                ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"]):
+        subprocess.run(["git", *cmd], cwd=repo, check=True)
+    w = Workspace(repo, "t1", "proj", base=tmp_path / "out")
+    w.create()
+    return w
+
+
+def test_escrita_fora_do_worktree_e_bloqueada(ws):
+    assert "fora do worktree" in ws.call("write_file", {"path": "../fora.txt", "content": "x"})
+    assert "fora do worktree" in ws.call("read_file", {"path": "/etc/passwd"})
+
+
+def test_git_e_inacessivel(ws):
+    assert "não é permitido" in ws.call("read_file", {"path": ".git/config"})
+
+
+def test_escreve_le_e_gera_diff(ws):
+    ws.call("write_file", {"path": "proj/novo.py", "content": "x = 1\n"})
+    assert ws.call("read_file", {"path": "proj/novo.py"}) == "x = 1\n"
+    assert "proj/novo.py" in ws.diff()
+
+
+def test_run_tests_passa_e_falha(ws):
+    assert ws.call("run_tests", {}).startswith("TESTES PASSARAM")
+    ws.call("write_file", {"path": "proj/tests/test_ruim.py", "content": "def test_ruim():\n    assert False\n"})
+    assert ws.call("run_tests", {}).startswith("TESTES FALHARAM")
+
+
+def test_run_tests_nao_enxerga_segredos_do_host(ws, monkeypatch):
+    monkeypatch.setenv("LITELLM_MASTER_KEY", "segredo-nao-pode-vazar")
+    ws.call("write_file", {"path": "proj/tests/test_env.py",
+                           "content": "import os\ndef test_sem_segredo():\n    assert 'LITELLM_MASTER_KEY' not in os.environ\n"})
+    assert ws.call("run_tests", {}).startswith("TESTES PASSARAM")
+
+
+def test_ferramenta_desconhecida_vira_erro_de_texto(ws):
+    assert ws.call("rm_rf", {}).startswith("ERRO")
+
+
+def test_commit_fica_na_branch_do_run(ws):
+    ws.call("write_file", {"path": "proj/a.py", "content": "a = 1\n"})
+    assert ws.commit("teste")
+    assert ws.branch == "leona/t1"
