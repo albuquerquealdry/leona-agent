@@ -11,7 +11,7 @@ from langgraph.graph import END, START, StateGraph
 
 from dataclasses import replace
 
-from . import toolkit
+from . import board, toolkit
 from .agents import effective_grants, load_agent
 from .toolruntime import Runtime
 from .flow import Flow, load_flow
@@ -235,7 +235,114 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                  "cost_usd": 0.0, "tokens_in": 0, "tokens_out": 0}]}
         return node
 
-    makers = {"sandbox": make_sandbox, "plan": make_plan, "code": make_code, "harness": make_harness, "tests": make_tests, "review": make_review, "agent": make_agent}
+    def make_manager(name, st):
+        """Gerente: organiza o time num quadro de tarefas. Rodadas: gerente decide -> time executa o que está pronto -> gerente revisa."""
+        team = list(st["team"])
+        tools = [
+            {"type": "function", "function": {"name": "create_task", "description": "Cria uma tarefa no quadro para um membro do time.", "parameters": {
+                "type": "object", "properties": {"title": {"type": "string", "description": "título curto"},
+                                                 "description": {"type": "string", "description": "o que fazer e o que trazer de volta"},
+                                                 "assignee": {"type": "string", "enum": team, "description": "quem faz"},
+                                                 "depends_on": {"type": "array", "items": {"type": "integer"}, "description": "números das tarefas de que esta depende"}},
+                "required": ["title", "description", "assignee"]}}},
+            {"type": "function", "function": {"name": "review_task", "description": "Revisa uma tarefa em review: aceitar ou mandar refazer.", "parameters": {
+                "type": "object", "properties": {"num": {"type": "integer", "description": "número da tarefa"},
+                                                 "decision": {"type": "string", "enum": ["accept", "redo"]},
+                                                 "feedback": {"type": "string", "description": "o que falta, se for refazer"}},
+                "required": ["num", "decision"]}}},
+            {"type": "function", "function": {"name": "finish", "description": "Encerra: o pedido foi atendido.", "parameters": {
+                "type": "object", "properties": {"summary": {"type": "string", "description": "resumo para o dono"}}, "required": ["summary"]}}},
+        ]
+
+        def node(state):
+            mgr, run_id = load_agent(st["agent"]), state["run_id"]
+            max_rounds, max_tasks = int(st.get("max_rounds", 4)), int(st.get("max_tasks", 8))
+            members = {n: load_agent(n) for n in team}
+            roster = "\n".join(f"- {n}: {a.role or 'sem descrição'} (ferramentas: "
+                               f"{', '.join(g['tool'] for g in effective_grants(a) if g['policy'] != 'deny') or 'só conversa'})" for n, a in members.items())
+            by_agent, cost, trans, it = dict(state["cost_by_agent"]), state["cost_usd"], [], state["iteration"] + 1
+            done = {"summary": None}
+
+            def record(agent_name, reply):
+                nonlocal cost
+                by_agent[agent_name] = by_agent.get(agent_name, 0.0) + reply.cost_usd
+                cost += reply.cost_usd
+                trans.append({"step": it, "agent": agent_name, "text": reply.text, "cost_usd": reply.cost_usd, "tokens_in": reply.tokens_in, "tokens_out": reply.tokens_out})
+
+            def mgr_tool(n, a):
+                if n == "create_task":
+                    if len(board.tasks(run_id)) >= max_tasks:
+                        return f"ERRO: o quadro já tem {max_tasks} tarefas (limite). Revise as que voltaram ou finalize."
+                    if a.get("assignee") not in members:
+                        return f"ERRO: '{a.get('assignee')}' não está no time. Time: {', '.join(team)}."
+                    if not str(a.get("title", "")).strip():
+                        return "ERRO: a tarefa precisa de título."
+                    t = board.add(run_id, str(a["title"]), str(a.get("description", "")), a["assignee"], a.get("depends_on") or [])
+                    return f"tarefa #{t['num']} criada para {t['assignee']}"
+                if n == "review_task":
+                    try:
+                        num = int(a.get("num"))
+                    except (TypeError, ValueError):
+                        return "ERRO: informe o número da tarefa."
+                    t = board.get(run_id, num)
+                    if not t:
+                        return f"ERRO: a tarefa #{num} não existe."
+                    if t["status"] != "review":
+                        return f"ERRO: a tarefa #{num} não está em revisão (está '{t['status']}')."
+                    if a.get("decision") == "accept":
+                        board.update(run_id, num, status="done")
+                        return f"tarefa #{num} aceita"
+                    tries = t["attempts"] + 1
+                    if tries >= board.MAX_ATTEMPTS:
+                        board.update(run_id, num, status="blocked", feedback=str(a.get("feedback", "")), attempts=tries)
+                        return f"tarefa #{num} bloqueada depois de {tries} tentativas; resolva de outro jeito ou finalize explicando"
+                    board.update(run_id, num, status="todo", feedback=str(a.get("feedback", "")), attempts=tries)
+                    return f"tarefa #{num} voltou para {t['assignee']} refazer"
+                if n == "finish":
+                    done["summary"] = str(a.get("summary", "")).strip() or "(sem resumo)"
+                    return "encerrado"
+                return f"ERRO: ferramenta desconhecida {n}"
+
+            rt = Runtime(ws, run_id)
+            for rnd in range(max_rounds):
+                if cost >= state["max_cost_usd"]:
+                    break
+                ctx = (f"Pedido do dono:\n{state['task']}\n\nSeu time:\n{roster}\n\nQuadro de tarefas:\n{board.text(run_id)}")
+                if not state["tests_ok"] and state["test_output"]:
+                    ctx += f"\n\nOs TESTES do projeto falharam depois do trabalho do time. Saída:\n{state['test_output'][-1500:]}\nCrie tarefas para corrigir."
+                ctx += f"\n\nRodada {rnd + 1} de {max_rounds}. Crie tarefas, revise as que estão em review, ou finalize."
+                record(mgr.name, ask_tools(mgr, ctx, run_id=run_id, step=it, tools=tools, call_tool=mgr_tool,
+                                          spent_by_agent=by_agent.get(mgr.name, 0.0), max_turns=8))
+                if done["summary"] is not None:
+                    break
+                for t in board.ready(run_id):   # o time trabalha nas tarefas prontas
+                    if cost >= state["max_cost_usd"]:
+                        break
+                    board.update(run_id, t["num"], status="doing")
+                    member = members[t["assignee"]]
+                    deps = [board.get(run_id, d) for d in t["depends_on"]]
+                    msg = (f"Pedido geral do dono:\n{state['task']}\n\nSua tarefa (#{t['num']}), dada pelo gerente: {t['title']}\n{t['description']}")
+                    if t["feedback"]:
+                        msg += f"\n\nO gerente pediu para REFAZER: {t['feedback']}\nSeu resultado anterior:\n{t['result'][:1500]}"
+                    for d in deps:
+                        if d:
+                            msg += f"\n\nResultado da tarefa #{d['num']} ({d['assignee']}): {d['result'][:1500]}"
+                    msg += f"\n\nPasta do projeto: {ws.workdir}\nAo terminar, responda com o resultado: o que você fez ou o que trouxe."
+                    m_tools, _, m_eff = _tools_for(member, default_all=False)
+                    if m_tools:
+                        reply = ask_tools(m_eff, msg, run_id=run_id, step=it, tools=m_tools, call_tool=lambda n, a, m=m_eff: rt.call(m, n, a),
+                                          spent_by_agent=by_agent.get(member.name, 0.0))
+                    else:
+                        reply = ask(member, msg, run_id=run_id, step=it, spent_by_agent=by_agent.get(member.name, 0.0))
+                    board.update(run_id, t["num"], status="review", result=reply.text[:6000])
+                    record(member.name, reply)
+            finished = done["summary"] is not None
+            summary = done["summary"] or "O gerente não finalizou dentro do limite de rodadas."
+            return {"iteration": it, "cost_usd": cost, "cost_by_agent": by_agent, "transcript": trans,
+                    "notes": {st.get("output", name): summary, "gerente_finalizou": "1" if finished else ""}}
+        return node
+
+    makers = {"manager": make_manager, "sandbox": make_sandbox, "plan": make_plan, "code": make_code, "harness": make_harness, "tests": make_tests, "review": make_review, "agent": make_agent}
     pause = set(pause_before)
 
     def tgt(t: str) -> str:
@@ -254,7 +361,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
     g.add_edge(START, start or flow.start)
     for name, st in flow.steps.items():
         kind = st["type"]
-        if kind in ("plan", "code", "harness") or (kind == "agent" and not st.get("verdict")):
+        if kind in ("plan", "code", "harness", "manager") or (kind == "agent" and not st.get("verdict")):
             g.add_edge(name, tgt(st["next"]))
         elif kind in ("tests", "sandbox"):
             ok, bad = tgt(st["on_pass"]), tgt(st["on_fail"])

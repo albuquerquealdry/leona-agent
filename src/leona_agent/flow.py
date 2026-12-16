@@ -5,6 +5,8 @@ Tipos de passo:
   code    agente com ferramentas altera o worktree     -> next
   harness harness externo (ex: openhands, de harnesses.yaml) altera o worktree, com o modelo e a chave do `agent` -> next
   tests   roda o pytest (sem modelo)                   -> on_pass / on_fail
+  manager um GERENTE quebra o pedido em tarefas num quadro, distribui para o `team`, revisa e pede refação -> next
+            team: [agentes]   max_rounds: rodadas de gestão (padrão 4)   max_tasks: tarefas no quadro (padrão 8)
   sandbox constrói e sobe o app do projeto em Docker (sem modelo); se falhar, o log volta ao coder -> on_pass / on_fail
   review  agente aprova ou reprova o diff              -> on_approve / on_reject
   agent   passo genérico: qualquer agente, qualquer contexto
@@ -22,8 +24,8 @@ import yaml
 from .config import ROOT
 
 FLOWS_DIR = ROOT / "flows"
-BASE_ROUTES = {"sandbox": ("on_pass", "on_fail"), "plan": ("next",), "code": ("next",), "harness": ("next",), "tests": ("on_pass", "on_fail"), "review": ("on_approve", "on_reject")}
-NEEDS_AGENT = {"plan", "code", "review", "agent", "harness"}
+BASE_ROUTES = {"manager": ("next",), "sandbox": ("on_pass", "on_fail"), "plan": ("next",), "code": ("next",), "harness": ("next",), "tests": ("on_pass", "on_fail"), "review": ("on_approve", "on_reject")}
+NEEDS_AGENT = {"plan", "code", "review", "agent", "harness", "manager"}
 INCLUDES = {"plan", "test_output", "review", "diff"}
 FLOW_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
@@ -67,6 +69,18 @@ def parse_flow(text: str) -> Flow:
             from .harness import load_harnesses
             if st.get("harness") not in load_harnesses():
                 errors.append(f"{name}: harness {st.get('harness')!r} não está em harnesses.yaml")
+        if kind == "manager":
+            team = st.get("team") or []
+            if not team:
+                errors.append(f"{name}: o gerente precisa de um time (team: [agentes])")
+            for member in team:
+                if member == st.get("agent"):
+                    errors.append(f"{name}: o gerente não pode estar no próprio time")
+                    continue
+                try:
+                    load_agent(member)
+                except Exception:  # noqa: BLE001
+                    errors.append(f"{name}: membro do time {member!r} não existe em agents/")
         for item in st.get("include", []) or []:
             if item not in INCLUDES and not str(item).startswith("notes."):
                 errors.append(f"{name}.include: {item!r} inválido (use {', '.join(sorted(INCLUDES))} ou notes.<saida>)")

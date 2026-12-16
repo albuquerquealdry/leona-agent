@@ -14,7 +14,7 @@ from pathlib import Path
 import requests
 import yaml
 
-from . import actions, connections, keys, projects, sandbox, toolkit, toolruntime
+from . import actions, board, connections, keys, projects, sandbox, toolkit, toolruntime
 from .agents import TOOL_NAMES, effective_grants, load_agent
 from .config import AGENTS_DIR, GATEWAY_KEY, GATEWAY_URL, ROOT, RUNS_DIR
 from .flow import FLOW_NAME, flow_path, list_flows, load_flow, parse_flow
@@ -272,6 +272,9 @@ def make_handler(port: int):
                 route, qs = u.path, parse_qs(u.query)
                 if not route.startswith("/api/"):
                     return self._static(route)
+                if m := re.fullmatch(r"/api/jobs/(\d+)/board", route):
+                    rid = Queue().get(int(m[1]))["run_id"]
+                    return self._send(200, board.tasks(rid) if rid else [])
                 if m := re.fullmatch(r"/api/jobs/(\d+)/chat", route):
                     return self._send(200, job_chat(int(m[1])))
                 routes = {"/api/jobs": job_rows, "/api/cost": cost_report, "/api/agents": list_agents, "/api/models": models,

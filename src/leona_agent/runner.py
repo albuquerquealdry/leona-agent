@@ -75,6 +75,8 @@ def run_dev(task: str, workdir: str = ".", max_iter: int | None = None, max_cost
     for update in build_dev_graph(ws, flow, start=start, pause_before=set(pause_map), sandbox_up=sandbox_up).stream(state, stream_mode="values"):
         final = update
         if len(final["transcript"]) > seen:
+            for t in final["transcript"][seen:-1]:   # um passo (ex: gerente) pode trazer várias falas de uma vez
+                echo(f"[{t['step']}] {t['agent']:<12} {t['tokens_in']}→{t['tokens_out']} tokens  US$ {t['cost_usd']:.6f}")
             t = final["transcript"][-1]
             seen = len(final["transcript"])
             (out / "transcript.json").write_text(json.dumps(final["transcript"], ensure_ascii=False, indent=2))   # progresso ao vivo no painel
@@ -97,9 +99,14 @@ def run_dev(task: str, workdir: str = ".", max_iter: int | None = None, max_cost
     (out / "state.json").write_text(json.dumps(final, ensure_ascii=False, default=str))   # permite pedir ajuste depois
     diff = ws.diff()
     (out / "diff.patch").write_text(diff)
-    sha = ws.commit(f"leona {run_id}: {task[:60]}") if final["tests_ok"] else ""
+    kinds = [st["type"] for st in flow.steps.values()]
+    need_tests = "tests" in kinds
+    need_review = "review" in kinds or any(st["type"] == "agent" and st.get("verdict") for st in flow.steps.values())
     need_sandbox = sandbox_up is not None
-    ok = bool(final["tests_ok"] and final["approved"] and (not need_sandbox or final.get("sandbox_ok")))
+    manager_ok = "manager" not in kinds or (final.get("notes") or {}).get("gerente_finalizou") == "1"
+    ok = bool((final["tests_ok"] or not need_tests) and (final["approved"] or not need_review)
+              and (not need_sandbox or final.get("sandbox_ok")) and manager_ok)
+    sha = ws.commit(f"leona {run_id}: {task[:60]}") if (final["tests_ok"] or (ok and not need_tests)) else ""
     result = {**base, "commit": sha, "ok": ok, "paused_at": "", "tests_ok": bool(final["tests_ok"]), "reviewer_approved": bool(final["approved"]),
               "review": final["review"], "test_output": final["test_output"][-1500:], "diff_path": str(out / "diff.patch"),
               "files_changed": sorted({l[6:] for l in diff.splitlines() if l.startswith("+++ b/")})}
