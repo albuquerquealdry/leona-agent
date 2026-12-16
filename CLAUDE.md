@@ -1,0 +1,24 @@
+# leona-agent
+
+Plataforma pessoal de desenvolvimento com agentes de IA, rodando no Mac mini.
+Remoto: `git@github.com:albuquerquealdry/leona-agent.git` (SSH, branch `main`).
+Arquitetura e fases: `docs/arquitetura.html`.
+
+## Regras do repositório (obrigatórias)
+
+1. **Tudo que for criado neste projeto é commitado e pushado para este repositório.** Código, config, docs, scripts, páginas HTML. Nada fica só na máquina.
+2. **Commit a cada unidade lógica de trabalho, push logo em seguida.** Não acumular trabalho sem push no fim de uma sessão.
+3. **Reproduzível pelo repo.** Configuração em arquivo versionado, versões de imagens e dependências fixas (sem `latest`).
+4. **Nunca commitar segredos.** Chaves de API vão em `.env` (ignorado); o repo traz só `.env.example` com nomes de variáveis.
+5. **Nunca commitar dados gerados, `.venv`, modelos ou datasets** (ver `.gitignore`).
+6. **Mensagens de commit em PT-BR**, curtas, no formato `fase N: o que mudou`.
+7. **Trabalho direto em `main`** por enquanto (projeto pessoal). Se passar a usar branches, atualizar esta regra.
+
+## Idioma e tom
+
+PT-BR, casual. O dono quer entender cada passo: explicar o conceito antes de executar e registrar o que foi feito.
+
+## Estrutura
+
+- `docs/` arquitetura e decisões
+- `ai-get-knowledge/` plataforma IDP + Lab 1 de detecção de anomalias (importado do repo original, tem `CLAUDE.md` próprio)
