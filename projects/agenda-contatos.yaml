@@ -33,3 +33,10 @@ team:
   - Dockerfile
   - requirements.txt
   motor: openhands
+- papel: docs
+  agente: documentador
+  area:
+  - README.md
+  - docs/**
+  - CHANGELOG.md
+  motor: openhands

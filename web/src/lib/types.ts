@@ -50,3 +50,26 @@ export type AuditRow = { id: number; ts: string; run_id: string; agent: string; 
 export type Profile = { template?: string; objective?: string; tone?: string; format?: string; rules?: string[]; extra?: string; manual?: boolean };
 export type BoardTask = { num: number; title: string; description: string; assignee: string; status: "todo" | "doing" | "review" | "done" | "blocked";
   depends_on: number[]; result: string; feedback: string; attempts: number };
+
+/* ---------- Escritório ---------- */
+export type CatCard = {
+  name: string; nick: string; role: string; cat: CatSpec; system: boolean; personality: string; memory: string[]; model: string; computer: string;
+  busy?: boolean; history?: { id: number; title: string; project: string; status: string }[];
+};
+export type Tone = "wait" | "live" | "ask" | "ready" | "done" | "stop";
+export type RoomCard = { id: number; title: string; project: string; status: Status; status_label: string; tone: Tone; people: string[]; speaking: string | null; progress: number; cost: number };
+export type Office = { rooms: RoomCard[]; team: CatCard[]; spend_today: number; projects: string[] };
+export type MsgKind = "say" | "action" | "block" | "ok" | "owner" | "start";
+export type Msg = { who: string; kind: MsgKind; text: string; full: string; cost: number; step: number };
+export type CheckState = "wait" | "ok" | "fixed" | "stop";
+export type RoomCheck = { key: string; label: string; state: CheckState; note?: string; detail?: { label: string; ok: boolean }[] };
+export type Question = { kind: string; text: string; detail: string; options: { label: string; action: "approve" | "reply" | "retry" | "reject" }[] };
+export type Delivery = {
+  sandbox_url: string; files: string[]; cost: number; minutes: number; tests_ok: boolean | null; reviewer_approved: boolean | null;
+  by: { who: string; text: string }[]; pr_url: string; delivered: boolean;
+};
+export type Room = {
+  id: number; title: string; task: string; project: string; status: Status; status_label: string; tone: Tone; minutes: number; cost: number;
+  people: CatCard[]; speaking: string | null; messages: Msg[]; board: BoardTask[]; computers: { who: string; since: string; on: boolean }[];
+  checks: RoomCheck[]; question: Question | null; delivery: Delivery | null; progress: number;
+};

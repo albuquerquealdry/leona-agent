@@ -30,6 +30,7 @@ class Spec:
     timeout: int
     fail_patterns: tuple = ()
     docker: dict = field(default_factory=dict)   # vazio = roda no host; preenchido = roda num container isolado
+    agent: str = ""                              # quem está usando (vira etiqueta do container: o escritório mostra o computador de cada gato)
 
 
 def load_harnesses() -> dict[str, dict]:
@@ -57,7 +58,7 @@ def resolve(name: str, agent: Agent, task: str, *, gateway_url: str = GATEWAY_UR
             raise HarnessUnavailable(f"{argv[0]} não está instalado. Instale com: {h.get('install_hint', 'veja a documentação')}")
         argv[0] = exe
     env = {k: str(v).format(**values) for k, v in (h.get("env") or {}).items()}
-    return Spec(name, argv, env, int(h.get("timeout", 600)), tuple(h.get("fail_patterns") or ()), docker)
+    return Spec(name, argv, env, int(h.get("timeout", 600)), tuple(h.get("fail_patterns") or ()), docker, agent.name)
 
 
 def cleanup_orphans() -> int:
@@ -80,7 +81,7 @@ def docker_argv(spec: Spec, cwd: Path, name: str) -> list[str]:
     """Monta o `docker run`. Só o worktree entra no container; as variáveis vão por NOME (-e K), o valor vem do
     ambiente do processo, então a chave do gatinho não aparece na linha de comando (ps)."""
     d = spec.docker
-    argv = ["docker", "run", "--rm", "--name", name, "--init", "--label", "leona.harness=1",
+    argv = ["docker", "run", "--rm", "--name", name, "--init", "--label", "leona.harness=1", "--label", f"leona.agent={spec.agent}",
             "--network", d.get("network", "leona-agentes"),
             "-v", f"{Path(cwd).resolve()}:/workspace", "-w", "/workspace",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",

@@ -14,7 +14,7 @@ from pathlib import Path
 import requests
 import yaml
 
-from . import actions, board, connections, guidelines, keys, projects, sandbox, team, toolkit, toolruntime
+from . import actions, board, connections, guidelines, keys, office, projects, sandbox, team, toolkit, toolruntime
 from .agents import TOOL_NAMES, effective_grants, load_agent
 from .config import AGENTS_DIR, GATEWAY_KEY, GATEWAY_URL, ROOT, RUNS_DIR
 from .flow import FLOW_NAME, flow_path, list_flows, load_flow, parse_flow
@@ -27,7 +27,7 @@ CAT_ACCESSORIES = ["none", "glasses", "headphones", "magnifier", "monocle", "hat
 AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 _GW = GATEWAY_URL.rsplit("/v1", 1)[0]
 GATEWAY_DOWN = "O gateway (LiteLLM, porta 4000) não respondeu. Confira se o Docker está aberto e rode docker compose up -d na pasta infra/."
-AGENT_FIELDS = ["name", "model", "max_tokens", "temperature", "budget_usd", "daily_budget_usd", "role", "cat", "profile"]
+AGENT_FIELDS = ["name", "model", "max_tokens", "temperature", "budget_usd", "daily_budget_usd", "role", "cat", "profile", "nick", "personality", "memory"]
 
 
 def _gw(path: str, **params):
@@ -118,6 +118,14 @@ def write_agent(name: str, data: dict, creating: bool) -> dict:
             "daily_budget_usd": float(data["daily_budget_usd"]), "role": str(data.get("role", ""))[:120],
             "tools": [], "profile": _profile(data.get("profile")), "grants": grants, "cat": {"shape": cat.get("shape", "sitting"), "pattern": cat.get("pattern", "none"),
                                     "accessory": cat.get("accessory", "none")}}
+    old = load_agent(name) if path.exists() else None   # apelido, personalidade e memória: mantém o que já tinha se o cliente não mandar
+    for k, limit in (("nick", 40), ("personality", 400)):
+        v = data.get(k, getattr(old, k, "") if old else "")
+        if v:
+            meta[k] = str(v).strip()[:limit]
+    mem = data.get("memory", list(old.memory) if old else [])
+    if mem:
+        meta["memory"] = [str(m).strip()[:300] for m in mem if str(m).strip()][:30]
     path.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False, allow_unicode=True)}---\n{data['system'].strip()}\n")
     try:
         k = keys.load_keys()
@@ -336,6 +344,12 @@ def make_handler(port: int):
                     return self._send(200, board.tasks(rid) if rid else [])
                 if m := re.fullmatch(r"/api/jobs/(\d+)/chat", route):
                     return self._send(200, job_chat(int(m[1])))
+                if m := re.fullmatch(r"/api/rooms/(\d+)", route):
+                    return self._send(200, office.room(int(m[1])))
+                if m := re.fullmatch(r"/api/cats/([a-z0-9-]+)", route):
+                    return self._send(200, office.cat_profile(m[1]))
+                if route == "/api/office":
+                    return self._send(200, office.office())
                 routes = {"/api/jobs": job_rows, "/api/cost": cost_report, "/api/agents": list_agents, "/api/models": models,
                           "/api/git": git_pending, "/api/flows": flows_overview, "/api/tools": toolkit.public_catalog, "/api/connections": connections.public,
                           "/api/approvals": approvals_rows, "/api/audit": lambda: toolruntime.audit(int((qs.get("limit") or ["100"])[0]), (qs.get("external") or ["0"])[0] == "1"),
@@ -360,6 +374,10 @@ def make_handler(port: int):
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")
                 route = self.path
+                if route == "/api/delegate":
+                    return self._send(200, office.delegate(str(body.get("text", "")), str(body.get("project", "") or "")))
+                if m := re.fullmatch(r"/api/rooms/(\d+)/say", route):
+                    return self._send(200, office.say(int(m[1]), str(body.get("text", ""))))
                 if route == "/api/jobs":
                     task = str(body.get("task", "")).strip()
                     if not task:

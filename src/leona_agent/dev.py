@@ -6,6 +6,7 @@ Travas: iterações do `code`, custo da rodada e total de passos, para nenhum la
 import hashlib
 import json
 import operator
+from pathlib import Path
 from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -19,7 +20,7 @@ from .flow import Flow, load_flow
 from . import harness as harness_mod
 from . import team as team_mod
 from .keys import spend_of
-from .llm import Reply, ask, ask_tools
+from .llm import Reply, ask, ask_tools, system_prompt
 from .workspace import TOOLS, Workspace
 
 
@@ -75,6 +76,31 @@ def _tools_for(agent, default_all: bool):
         agent = replace(agent, tools=list(toolkit.WORKSPACE_TOOLS))
     grants = [g for g in effective_grants(agent) if g["policy"] != "deny" and g["tool"] in toolkit.CATALOG]
     return [toolkit.openai_schema(toolkit.CATALOG[g["tool"]]) for g in grants], {g["tool"] for g in grants}, agent
+
+
+OWNER_NOTES = "notas-do-dono.jsonl"
+LIVE = "ao-vivo.jsonl"   # falas gravadas na hora (o transcript só é gravado quando o passo inteiro termina)
+
+
+def live(ws, entry: dict) -> None:
+    """Grava uma fala ao vivo para o escritório mostrar enquanto o passo ainda roda. Falha aqui nunca derruba o job."""
+    try:
+        with (Path(ws.root).parent / LIVE).open("a") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+def owner_notes(ws) -> str:
+    """O que o dono falou na sala enquanto a reunião rolava (runs/<id>/notas-do-dono.jsonl). Entra em toda mensagem seguinte."""
+    try:
+        path = Path(ws.root).parent / OWNER_NOTES
+        lines = [json.loads(l)["text"] for l in path.read_text().splitlines() if l.strip()]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    if not lines:
+        return ""
+    return "\n\nO DONO falou na sala (leve em conta agora):\n" + "\n".join(f"- {t}" for t in lines[-10:])
 
 
 def review_msg(state) -> str:
@@ -133,7 +159,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
     def make_plan(name, st):
         def node(state):
             agent = load_agent(st["agent"])
-            msg = f"Tarefa:\n{state['task']}\n\nArquivos do projeto:\n{ws.list_files(ws.workdir)}"
+            msg = f"Tarefa:\n{state['task']}\n\nArquivos do projeto:\n{ws.list_files(ws.workdir)}" + owner_notes(ws)
             reply = ask(agent, msg, run_id=state["run_id"], step=0, spent_by_agent=spent(state, agent))
             return {"plan": reply.text, **_record(state, agent.name, reply, 0)}
         return node
@@ -145,7 +171,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
             msg = f"Tarefa:\n{state['task']}\n\nPlano:\n{state['plan']}\n\nPasta do projeto: {ws.workdir}"
             if not state["tests_ok"] and state["test_output"]:
                 msg += f"\n\nOs testes FALHARAM na última tentativa. Saída:\n{state['test_output']}"
-            msg += review_msg(state) + sandbox_msg(state) + guard_msg(state)
+            msg += review_msg(state) + sandbox_msg(state) + guard_msg(state) + owner_notes(ws)
             tools, allowed, agent = _tools_for(agent, default_all=True)
             rt = Runtime(ws, state["run_id"])
             reply = ask_tools(agent, msg, run_id=state["run_id"], step=it, tools=tools, call_tool=lambda n, a: rt.call(agent, n, a),
@@ -222,7 +248,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
             msg = f"Tarefa:\n{state['task']}\n\nPlano:\n{state['plan']}\n\nPasta do projeto: {ws.workdir}"
             if not state["tests_ok"] and state["test_output"]:
                 msg += f"\n\nOs testes FALHARAM na última tentativa. Saída:\n{state['test_output']}"
-            msg += review_msg(state) + sandbox_msg(state) + guard_msg(state)
+            msg += review_msg(state) + sandbox_msg(state) + guard_msg(state) + owner_notes(ws)
             before = spend_of(agent.name)
             try:
                 spec = harness_mod.resolve(st["harness"], agent, msg)
@@ -246,7 +272,9 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
         return node
 
     def run_member_harness(member, msg, log_path):
-        """Membro com motor OpenHands: roda no container isolado; custo = quanto a chave do gatinho gastou."""
+        """Membro com motor OpenHands: roda no container isolado; custo = quanto a chave do gatinho gastou.
+        O OpenHands não usa o nosso prompt de sistema: quem ele é (prompt, jeito, memória) vai junto da tarefa."""
+        msg = f"# Quem você é\n{system_prompt(member)}\n\n# Tarefa\n{msg}"
         before = spend_of(member.name)
         try:
             spec = harness_mod.resolve(team_mod.HARNESS_FOR["openhands"], member, msg)
@@ -304,7 +332,10 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                 nonlocal cost
                 by_agent[agent_name] = by_agent.get(agent_name, 0.0) + reply.cost_usd
                 cost += reply.cost_usd
-                trans.append({"step": it, "agent": agent_name, "text": reply.text, "cost_usd": reply.cost_usd, "tokens_in": reply.tokens_in, "tokens_out": reply.tokens_out})
+                entry = {"step": it, "agent": agent_name, "text": reply.text, "cost_usd": reply.cost_usd, "tokens_in": reply.tokens_in,
+                         "tokens_out": reply.tokens_out, "seq": f"{run_id}:{it}:{len(trans)}"}
+                trans.append(entry)
+                live(ws, entry)
 
             def mgr_tool(n, a):
                 if n == "create_task":
@@ -315,6 +346,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                     if not str(a.get("title", "")).strip():
                         return "ERRO: a tarefa precisa de título."
                     t = board.add(run_id, str(a["title"]), str(a.get("description", "")), a["assignee"], a.get("depends_on") or [])
+                    acts.append(f"#{t['num']} para {nick_of(t['assignee'])}: {t['title']}" + (f" (depois da #{', #'.join(map(str, t['depends_on']))})" if t["depends_on"] else ""))
                     return f"tarefa #{t['num']} criada para {t['assignee']}"
                 if n == "review_task":
                     try:
@@ -328,19 +360,27 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                         return f"ERRO: a tarefa #{num} não está em revisão (está '{t['status']}')."
                     if a.get("decision") == "accept":
                         board.update(run_id, num, status="done")
+                        acts.append(f"Aceitei a #{num} de {nick_of(t['assignee'])}.")
                         return f"tarefa #{num} aceita"
                     tries = t["attempts"] + 1
                     if tries >= board.MAX_ATTEMPTS:
                         board.update(run_id, num, status="blocked", feedback=str(a.get("feedback", "")), attempts=tries)
                         return f"tarefa #{num} bloqueada depois de {tries} tentativas; resolva de outro jeito ou finalize explicando"
                     board.update(run_id, num, status="todo", feedback=str(a.get("feedback", "")), attempts=tries)
+                    acts.append(f"{nick_of(t['assignee'])}, refaz a #{num}: {str(a.get('feedback', '')).strip() or 'sem detalhe'}")
                     return f"tarefa #{num} voltou para {t['assignee']} refazer"
                 if n == "finish":
                     done["summary"] = str(a.get("summary", "")).strip() or "(sem resumo)"
+                    acts.append(f"Encerrando: {done['summary']}")
                     return "encerrado"
                 return f"ERRO: ferramenta desconhecida {n}"
 
             rt = Runtime(ws, run_id)
+            acts: list[str] = []
+
+            def nick_of(n):
+                a = members.get(n)
+                return (a.nick or n) if a else n
             for rnd in range(max_rounds):
                 if cost >= state["max_cost_usd"]:
                     break
@@ -349,14 +389,19 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                     ctx += f"\n\nPlano aprovado (siga-o ao criar as tarefas):\n{state['plan']}"
                 if state.get("review") and not state.get("approved"):
                     ctx += f"\n\nO REVISOR rejeitou a entrega anterior:\n{state['review'][-2000:]}\nCrie tarefas para resolver o que ele apontou."
-                ctx += sandbox_msg(state)
+                ctx += sandbox_msg(state) + owner_notes(ws)
                 if state.get("guard_report") and not state.get("guard_ok", True):
                     ctx += f"\n\nO GUARDIÃO devolveu o trabalho do time (definição de pronto):\n{state['guard_report']}\nCrie tarefas para corrigir."
                 if not state["tests_ok"] and state["test_output"]:
                     ctx += f"\n\nOs TESTES do projeto falharam depois do trabalho do time. Saída:\n{state['test_output'][-1500:]}\nCrie tarefas para corrigir."
                 ctx += f"\n\nRodada {rnd + 1} de {max_rounds}. Crie tarefas, revise as que estão em review, ou finalize."
-                record(mgr.name, ask_tools(mgr, ctx, run_id=run_id, step=it, tools=tools, call_tool=mgr_tool,
-                                          spent_by_agent=by_agent.get(mgr.name, 0.0), max_turns=8))
+                acts.clear()
+                mreply = ask_tools(mgr, ctx, run_id=run_id, step=it, tools=tools, call_tool=mgr_tool,
+                                   spent_by_agent=by_agent.get(mgr.name, 0.0), max_turns=8)
+                created = [x for x in acts if x.startswith("#")]
+                said = ([f"Tarefas: " + "; ".join(created)] if created else []) + [x for x in acts if not x.startswith("#")]
+                # na reunião aparece o que o gerente FEZ (distribuiu, aceitou, pediu refação), não o "ok" do modelo
+                record(mgr.name, Reply("\n".join(said) or mreply.text, mreply.cost_usd, mreply.tokens_in, mreply.tokens_out))
                 if done["summary"] is not None:
                     break
                 for t in board.ready(run_id):   # o time trabalha nas tarefas prontas
@@ -364,6 +409,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                         break
                     board.update(run_id, t["num"], status="doing")
                     member = members[t["assignee"]]
+                    live(ws, {"step": it, "agent": member.name, "text": f"Peguei a #{t['num']}: {t['title']}", "cost_usd": 0.0, "kind": "start", "transient": True})
                     deps = [board.get(run_id, d) for d in t["depends_on"]]
                     msg = (f"Pedido geral do dono:\n{state['task']}\n\nSua tarefa (#{t['num']}), dada pelo gerente: {t['title']}\n{t['description']}")
                     if t["feedback"]:
@@ -376,7 +422,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                     if area:
                         msg += (f"\n\nSeu papel: {spec['papel']}. Sua ÁREA: {', '.join(area)}. Só altere arquivos dentro dela: "
                                 "o que você mexer fora será desfeito automaticamente.")
-                    msg += f"\n\nPasta do projeto: {ws.workdir}\nAo terminar, responda com o resultado: o que você fez ou o que trouxe."
+                    msg += owner_notes(ws) + f"\n\nPasta do projeto: {ws.workdir}\nAo terminar, responda com o resultado: o que você fez ou o que trouxe."
                     before = team_mod.snapshot(ws.root) if area else None
                     if spec["motor"] == "openhands":
                         reply = run_member_harness(member, msg, ws.root.parent / f"harness-t{t['num']}-{t['attempts'] + 1}.log")

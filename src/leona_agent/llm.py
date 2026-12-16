@@ -26,6 +26,16 @@ def _client_for(agent: Agent) -> OpenAI:
     return _clients[key]
 
 
+def system_prompt(agent: Agent) -> str:
+    """Prompt do gato = instruções + personalidade + o que ele lembra (a ficha do escritório vale de verdade)."""
+    out = agent.system
+    if agent.personality:
+        out += f"\n\n## Seu jeito\n{agent.personality}"
+    if agent.memory:
+        out += "\n\n## O que você lembra de trabalhos anteriores\n" + "\n".join(f"- {m}" for m in agent.memory)
+    return out
+
+
 @dataclass
 class Reply:
     text: str
@@ -75,7 +85,7 @@ def ask(agent: Agent, user_message: str, *, run_id: str, step: int, spent_by_age
         temperature=agent.temperature,
         max_tokens=agent.max_tokens,
         messages=[
-            {"role": "system", "content": agent.system},
+            {"role": "system", "content": system_prompt(agent)},
             {"role": "user", "content": user_message},
         ],
         extra_body={
@@ -103,7 +113,7 @@ def ask_tools(agent: Agent, user_message: str, *, run_id: str, step: int, tools:
     """Laço de ferramentas: o modelo pede ferramentas, `call_tool(nome, args)` executa, repete até ele concluir."""
     import json
 
-    messages = [{"role": "system", "content": agent.system}, {"role": "user", "content": user_message}]
+    messages = [{"role": "system", "content": system_prompt(agent)}, {"role": "user", "content": user_message}]
     total_cost, tin, tout, calls = 0.0, 0, 0, 0
     for _ in range(max_turns):
         if spent_by_agent + total_cost >= agent.budget_usd:

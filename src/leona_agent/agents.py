@@ -22,6 +22,9 @@ class Agent:
     cat: dict = field(default_factory=dict)     # aparência no painel: color, accessory, stripes
     profile: dict = field(default_factory=dict) # como ele trabalha, montado por cliques no painel (objetivo, tom, formato, regras...)
     grants: list = field(default_factory=list)  # permissões: [{tool, policy: allow|ask|deny, connection, scope, limit_per_job}]
+    nick: str = ""                    # apelido que aparece no escritório (ex: Biscoito)
+    personality: str = ""             # jeito de trabalhar, em uma ou duas frases (vai no prompt e na ficha do gato)
+    memory: list = field(default_factory=list)  # o que ele lembra (fatos curtos); entra no contexto de cada tarefa
 
 
 MODEL_OVERRIDE: str | None = None   # usado pelas avaliações para comparar modelos sem mexer nos arquivos

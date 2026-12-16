@@ -5,8 +5,11 @@ import { Cat } from "./Cat";
 import { useApi } from "@/lib/api";
 
 const icon = (d: string) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
+const MAIN = [
+  { href: "/", label: "Escritório", d: "M3 21h18M5 21V8l7-4 7 4v13M9 21v-5h6v5M9 11h.01M15 11h.01" },
+];
 const NAV = [
-  { href: "/", label: "Tarefas", d: "M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" },
+  { href: "/historico/", label: "Histórico", d: "M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" },
   { href: "/projetos/", label: "Projetos", d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 11h18" },
   { href: "/diretrizes/", label: "Diretrizes", d: "M6 3h9l4 4v14H6zM14 3v5h5M9 12l2 2 4-4M9 17h6" },
   { href: "/ferramentas/", label: "Ferramentas", d: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" },
@@ -23,8 +26,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="app">
       <aside className="side">
-        <div className="brand"><Cat shape="sitting" pattern="stripes" accessory="bow" mood="happy" size={34} /><div>Leona Agent<small>agentes de desenvolvimento</small></div></div>
-        {NAV.map((n) => <Link key={n.href} href={n.href} className={`nav ${on(n.href) ? "on" : ""}`}>{icon(n.d)}{n.label}{n.href === "/" && pending > 0 && <span className="tag solid" style={{ marginLeft: "auto" }} title="ações esperando a sua aprovação">{pending}</span>}</Link>)}
+        <div className="brand"><Cat shape="sitting" pattern="stripes" accessory="bow" mood="happy" size={34} /><div>Leona Agent<small>escritório dos gatos</small></div></div>
+        {MAIN.map((n) => <Link key={n.href} href={n.href} className={`nav ${on(n.href) || path.startsWith("/sala") ? "on" : ""}`}>{icon(n.d)}{n.label}{pending > 0 && <span className="tag solid" style={{ marginLeft: "auto" }} title="ações esperando a sua aprovação">{pending}</span>}</Link>)}
+        <div className="nav-group">Configurações</div>
+        {NAV.map((n) => <Link key={n.href} href={n.href} className={`nav ${on(n.href) ? "on" : ""}`}>{icon(n.d)}{n.label}</Link>)}
         <div className="grow" />
       </aside>
       <main style={{ minWidth: 0 }}>
