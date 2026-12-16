@@ -63,3 +63,37 @@ def test_pasta_evals_e_invisivel_e_ilegivel(ws):
     (ws.root / "evals" / "hidden" / "test_x.py").write_text("segredo = 1\n")
     assert "reservada" in ws.call("read_file", {"path": "evals/hidden/test_x.py"})
     assert "evals" not in ws.call("list_files", {"path": "."})
+
+
+def test_com_requirements_usa_venv_proprio_e_so_wheels(ws, monkeypatch, tmp_path):
+    from leona_agent import workspace as W
+    monkeypatch.setattr(W, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(W.shutil, "which", lambda x: "/usr/bin/uv")
+    chamadas = []
+
+    def fake_run(cmd, **k):
+        chamadas.append(cmd)
+        if cmd[:2] == ["uv", "venv"]:
+            (tmp_path / "runs" / "venvs").mkdir(parents=True, exist_ok=True)
+            (__import__("pathlib").Path(cmd[-1]) / "bin").mkdir(parents=True)
+            (__import__("pathlib").Path(cmd[-1]) / "bin" / "python").write_text("")
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(W.subprocess, "run", fake_run)
+    ws.call("write_file", {"path": "proj/requirements.txt", "content": "fastapi\n"})
+    py = ws._test_python(ws._safe("proj"))
+    assert py.endswith("/bin/python") and "venvs" in py
+    install = next(c for c in chamadas if "install" in c)
+    assert "--only-binary" in install and ":all:" in install and "pytest" in install
+    n = len(chamadas)
+    assert ws._test_python(ws._safe("proj")) == py and len(chamadas) == n, "segunda vez usa o venv em cache"
+
+
+def test_falha_ao_instalar_dependencias_volta_como_erro_de_teste(ws, monkeypatch, tmp_path):
+    from leona_agent import workspace as W
+    monkeypatch.setattr(W, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(W.shutil, "which", lambda x: "/usr/bin/uv")
+    monkeypatch.setattr(W.subprocess, "run", lambda cmd, **k: type("R", (), {"returncode": 1, "stdout": "", "stderr": "pacote-que-nao-existe: not found"})())
+    ws.call("write_file", {"path": "proj/requirements.txt", "content": "pacote-que-nao-existe\n"})
+    ok, out = ws.run_tests()
+    assert not ok and "ambiente de testes" in out and "pacote-que-nao-existe" in out

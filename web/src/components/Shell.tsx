@@ -7,6 +7,7 @@ import { useApi } from "@/lib/api";
 const icon = (d: string) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
 const NAV = [
   { href: "/", label: "Tarefas", d: "M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" },
+  { href: "/projetos/", label: "Projetos", d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 11h18" },
   { href: "/custo/", label: "Custo", d: "M12 3v18M16.5 7.5C15.8 6.4 14.1 6 12 6c-2.2 0-4 1-4 2.6 0 3.4 8.5 1.4 8.5 5C16.5 15.2 14.5 16 12 16c-2.2 0-4-.5-4.7-1.8" },
   { href: "/gatinhos/", label: "Gatinhos", d: "M5 11c0-3.4 2.7-6 7-6s7 2.6 7 6v3c0 2.8-3 5-7 5s-7-2.2-7-5zM5 8 4 4l4 2M19 8l1-4-4 2M9.5 12v1M14.5 12v1" },
   { href: "/fluxos/", label: "Fluxos", d: "M6 4v8a4 4 0 0 0 4 4h4M6 4a2 2 0 1 0 0 .01M18 16a2 2 0 1 0 0 .01M6 12h6" },

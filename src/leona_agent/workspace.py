@@ -4,10 +4,15 @@ Segurança: o modelo nunca roda comandos livres. Ele só lê/escreve dentro do w
 dispara `pytest` pelo `run_tests`. O pytest roda sem as variáveis de ambiente do host
 (nada de chaves de API visíveis para código escrito pelo modelo).
 """
+import hashlib
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+from .config import RUNS_DIR
 
 HIDDEN_DIRS = {"evals"}   # testes escondidos das avaliações: o agente não pode ler
 MAX_FILE_CHARS = 30_000
@@ -73,11 +78,36 @@ class Workspace:
         p.write_text(content)
         return f"ok: {path} ({len(content)} caracteres)"
 
+    def _test_python(self, cwd: Path) -> str:
+        """Python que roda os testes. Com requirements.txt, um venv próprio (um por conjunto de dependências), para o app
+        ter FastAPI, Flask etc. sem sujar a plataforma. Instala só wheels (sem rodar scripts de build de pacotes)."""
+        req = cwd / "requirements.txt"
+        if not req.exists() or not shutil.which("uv"):
+            return sys.executable
+        venv = RUNS_DIR / "venvs" / f"{self.repo.name}-{hashlib.sha256(req.read_bytes()).hexdigest()[:10]}"
+        py = venv / "bin" / "python"
+        if py.exists():
+            return str(py)
+        with tempfile.TemporaryDirectory(prefix="leona-uv-") as home:
+            env = {"PATH": os.environ.get("PATH", ""), "HOME": home, "UV_CACHE_DIR": str(RUNS_DIR / "uv-cache"), "LANG": "C.UTF-8"}
+            steps = [["uv", "venv", "--python", "3.12", str(venv)],
+                     ["uv", "pip", "install", "--python", str(py), "--only-binary", ":all:", "-r", str(req), "pytest"]]
+            for cmd in steps:
+                r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+                if r.returncode != 0:
+                    shutil.rmtree(venv, ignore_errors=True)
+                    raise RuntimeError(f"não consegui instalar as dependências de requirements.txt:\n{(r.stdout + r.stderr)[-1500:]}")
+        return str(py)
+
     def run_tests(self) -> tuple[bool, str]:
         cwd = self._safe(self.workdir)
         env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "LANG": "C.UTF-8"}
         try:
-            r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+            python = self._test_python(cwd)
+        except (RuntimeError, subprocess.TimeoutExpired) as e:
+            return False, f"ERRO ao preparar o ambiente de testes: {e}"
+        try:
+            r = subprocess.run([python, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
                                cwd=cwd, env=env, capture_output=True, text=True, timeout=120)
         except subprocess.TimeoutExpired:
             return False, "ERRO: testes passaram de 120s e foram interrompidos"

@@ -5,7 +5,7 @@ import { Cat } from "./Cat";
 const LABEL: Record<string, string> = { next: "", on_pass: "passou", on_fail: "falhou", on_approve: "aprovou", on_reject: "reprovou" };
 const routesOf = (st: Step): string[] =>
   st.type === "agent" ? (st.verdict ? ["on_approve", "on_reject"] : ["next"])
-    : ({ plan: ["next"], code: ["next"], harness: ["next"], tests: ["on_pass", "on_fail"], review: ["on_approve", "on_reject"] } as Record<string, string[]>)[st.type] ?? [];
+    : ({ plan: ["next"], code: ["next"], harness: ["next"], tests: ["on_pass", "on_fail"], sandbox: ["on_pass", "on_fail"], review: ["on_approve", "on_reject"] } as Record<string, string[]>)[st.type] ?? [];
 
 /** Gatinhos ligados por setas. Setas de falha/reprovação voltam por baixo, tracejadas. */
 export function FlowDiagram({ doc, agents }: { doc: FlowYaml; agents: Record<string, Agent> }) {
@@ -37,12 +37,12 @@ export function FlowDiagram({ doc, agents }: { doc: FlowYaml; agents: Record<str
         const x = cx(i);
         if (id === "__in") return <g key={id}><g filter="url(#pencil)"><rect className="note" x={x - 28} y={midY - 36} width="56" height="72" rx="4" transform={`rotate(-5 ${x} ${midY})`} /><path d={`M${x - 16} ${midY - 14} h32 M${x - 16} ${midY - 2} h32 M${x - 16} ${midY + 10} h20`} className="edge" strokeWidth="2" /></g><text x={x} y={botY - 6} textAnchor="middle" className="lab">tarefa</text></g>;
         if (id === "__out") return <g key={id}><g filter="url(#pencil)"><path className="edge" d={`M${x - 12} ${midY + 42} V${midY - 42}`} /><path className="note" d={`M${x - 12} ${midY - 40} L${x + 34} ${midY - 25} L${x - 12} ${midY - 8} Z`} /></g><text x={x} y={botY - 6} textAnchor="middle" className="lab">pronto</text></g>;
-        const st = steps[id], who = st.type === "tests" ? "tester" : st.agent ?? "";
+        const st = steps[id], who = st.type === "tests" ? "tester" : st.type === "sandbox" ? "sandbox" : st.agent ?? "";
         return (
           <g key={id}>
             <g transform={`translate(${x - CAT / 2},${catTop})`}><Cat {...agentCat(agents, who)} size={CAT} label={who} /></g>
             <text x={x} y={botY - 16} textAnchor="middle" className="lab" fontSize="14">{id}</text>
-            <text className="sub" x={x} y={botY - 2} textAnchor="middle">{st.type === "tests" ? "pytest" : st.type === "harness" ? st.harness : st.agent}{st.verdict ? " · julga" : ""}</text>
+            <text className="sub" x={x} y={botY - 2} textAnchor="middle">{st.type === "tests" ? "pytest" : st.type === "sandbox" ? "docker" : st.type === "harness" ? st.harness : st.agent}{st.verdict ? " · julga" : ""}</text>
           </g>
         );
       })}

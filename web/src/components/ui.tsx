@@ -1,7 +1,7 @@
 "use client";
 import { Cat, type CatSpec, type Mood } from "./Cat";
 import type { Agent, Status } from "@/lib/types";
-import { TESTER_CAT } from "./Cat";
+import { SANDBOX_CAT, TESTER_CAT } from "./Cat";
 
 export function PageHead({ title, lead, cat }: { title: string; lead?: string; cat?: React.ReactNode }) {
   return (
@@ -15,6 +15,7 @@ export function PageHead({ title, lead, cat }: { title: string; lead?: string; c
 
 export function agentCat(agents: Record<string, Agent> | undefined, name: string): CatSpec {
   if (name === "tester") return TESTER_CAT;
+  if (name === "sandbox") return SANDBOX_CAT;
   return agents?.[name]?.cat ?? { shape: "sitting", pattern: "none", accessory: "none" };
 }
 
@@ -25,7 +26,9 @@ export function AgentCat({ agents, name, mood = "idle", size = 64, alive = false
 const STATUS: Record<Status, { label: string; cls: string; dot: "line" | "fill" | "spin" | "none" }> = {
   queued: { label: "na fila", cls: "line", dot: "line" },
   running: { label: "trabalhando", cls: "", dot: "spin" },
+  awaiting_gate: { label: "esperando você", cls: "solid", dot: "fill" },
   awaiting_approval: { label: "esperando você", cls: "solid", dot: "fill" },
+  delivered: { label: "entregue", cls: "", dot: "fill" },
   failed: { label: "não deu certo", cls: "", dot: "line" },
   rejected: { label: "descartado", cls: "strike", dot: "none" },
   pr_open: { label: "virou PR", cls: "", dot: "fill" },

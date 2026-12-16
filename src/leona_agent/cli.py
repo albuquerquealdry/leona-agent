@@ -10,7 +10,7 @@ import sys
 from datetime import datetime
 
 from .config import LANGFUSE_URL, ROOT, RUNS_DIR
-from . import github
+from . import actions, github
 from .graph import build_graph
 from .queue import Queue
 from .runner import run_dev
@@ -82,32 +82,31 @@ def jobs_cmd(args) -> int:
 
 
 def approve_cmd(job_id: int) -> int:
-    q = Queue()
-    job = q.get(job_id)
-    if job["status"] != "awaiting_approval":
-        print(f"job {job_id} está '{job['status']}', só dá para aprovar 'awaiting_approval'")
-        return 1
-    summary = json.loads(job["summary"])
-    print(f"Publicando {summary['branch']} ({', '.join(summary['files_changed'])}) ...")
-    url = github.publish(job, summary)
-    q.update(job_id, status="pr_open", pr_url=url)
-    print(f"pronto: {url}")
-    return 0
+    try:
+        r = actions.approve(Queue(), job_id)
+    except (ValueError, RuntimeError) as e:
+        print(e); return 1
+    print(r["msg"]); return 0
 
 
 def reject_cmd(job_id: int) -> int:
-    q = Queue()
-    job = q.get(job_id)
-    if job["status"] not in ("awaiting_approval", "failed"):
-        print(f"job {job_id} está '{job['status']}'")
-        return 1
-    if job["summary"]:
-        s = json.loads(job["summary"])
-        subprocess.run(["git", "worktree", "remove", "--force", s["worktree"]], cwd=ROOT, capture_output=True)
-        subprocess.run(["git", "branch", "-D", s["branch"]], cwd=ROOT, capture_output=True)
-    q.update(job_id, status="rejected")
-    print(f"job {job_id} descartado (worktree e branch removidos)")
-    return 0
+    try:
+        print(actions.reject(Queue(), job_id)["msg"]); return 0
+    except ValueError as e:
+        print(e); return 1
+
+
+def project_cmd(args) -> int:
+    from . import projects
+    if args.action == "list":
+        for p in projects.list_projects():
+            print(f"{p.name:<20} nível {p.level} ({projects.LEVEL_LABEL[p.level]})  porta {p.port}  {len(p.requirements)} requisito(s)  {p.path}")
+        return 0
+    if args.action == "show":
+        print(json.dumps(projects.load_project(args.name).as_dict(), ensure_ascii=False, indent=2)); return 0
+    reqs = [{"text": t.split("::")[0].strip(), "accept": (t.split("::") + [""])[1].strip()} for t in (args.req or [])]
+    p = projects.create_project(args.name, args.desc or "", reqs, level=args.level)
+    print(f"projeto {p.name} criado em {p.path} (porta {p.port}, nível {p.level})"); return 0
 
 
 def main() -> None:
@@ -127,6 +126,7 @@ def main() -> None:
     a.add_argument("task")
     a.add_argument("--workdir", default=".")
     a.add_argument("--flow", default="dev")
+    a.add_argument("--project", help="projeto cadastrado (usa o repositório, os requisitos e a autonomia dele)")
     j = sub.add_parser("jobs", help="lista os jobs (ou detalha um)")
     j.add_argument("job_id", type=int, nargs="?")
     j.add_argument("--status", choices=["queued", "running", "awaiting_approval", "failed", "rejected", "pr_open"])
@@ -145,6 +145,12 @@ def main() -> None:
     ev.add_argument("--case", help="roda só um caso")
     ev.add_argument("--flow", default="dev")
     ev.add_argument("--keep", action="store_true", help="não apaga os worktrees dos casos")
+    pr = sub.add_parser("project", help="projetos: repositório próprio, requisitos e autonomia")
+    pr.add_argument("action", choices=["create", "list", "show"])
+    pr.add_argument("name", nargs="?")
+    pr.add_argument("--desc")
+    pr.add_argument("--level", type=int, default=1, choices=[0, 1, 2, 3])
+    pr.add_argument("--req", action="append", help="requisito; use 'texto :: critério de aceite' (pode repetir)")
     k = sub.add_parser("keys", help="chaves virtuais por agente (budget diário no gateway)")
     k.add_argument("action", choices=["sync"])
     f = sub.add_parser("flow", help="valida um fluxo em flows/")
@@ -168,6 +174,8 @@ def main() -> None:
         sm = result["summary"]
         print(f"\nacerto {sm['passed']}/{sm['total']} | custo total US$ {sm['cost_usd']:.4f} | iterações médias {sm['avg_iterations']:.1f}\nsalvo em {evals.save(result)}")
         sys.exit(0 if sm["passed"] == sm["total"] else 1)
+    if args.cmd == "project":
+        sys.exit(project_cmd(args))
     if args.cmd == "keys":
         from .keys import sync_all
         for name, what in sync_all().items():
@@ -179,7 +187,7 @@ def main() -> None:
         print(f"fluxo '{fl.name}' ok: {' -> '.join(fl.steps)} | limites {fl.max_iterations} iterações, US$ {fl.max_cost_usd}")
         sys.exit(0)
     if args.cmd == "add":
-        print(f"job {Queue().add(args.task, args.workdir, flow=args.flow)} na fila")
+        print(f"job {Queue().add(args.task, args.workdir, flow=args.flow, project=args.project)} na fila")
         sys.exit(0)
     if args.cmd == "jobs":
         sys.exit(jobs_cmd(args))

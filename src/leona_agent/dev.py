@@ -35,6 +35,11 @@ class DevState(TypedDict):
     cost_usd: float
     cost_by_agent: dict[str, float]
     notes: Annotated[dict, _merge]
+    paused_at: str          # passo em que o fluxo parou esperando aprovação ('' = não pausou)
+    gates_passed: list      # passos cuja aprovação já foi dada (cada pausa vale uma vez)
+    sandbox_ok: bool
+    sandbox_log: str
+    sandbox_url: str
     transcript: Annotated[list[dict], operator.add]
 
 
@@ -59,7 +64,27 @@ def _tools_for(agent, default_all: bool):
     return [t for t in TOOLS if t["function"]["name"] in names], names
 
 
-def build_dev_graph(ws: Workspace, flow: Flow | None = None):
+def sandbox_msg(state) -> str:
+    if state.get("sandbox_log") and not state.get("sandbox_ok", True):
+        return f"\n\nO SANDBOX (Docker) falhou na última tentativa. Log:\n{state['sandbox_log']}"
+    return ""
+
+
+def gate_steps(flow: Flow, gates: dict[str, bool]) -> dict[str, str]:
+    """Quais passos precisam de aprovação ANTES de rodar, e de qual etapa (plan/sandbox) cada um vem."""
+    out: dict[str, str] = {}
+    if gates.get("plan"):   # depois que o plano existe, antes de gastar com código
+        for st in flow.steps.values():
+            if st["type"] == "plan" and st.get("next") not in (None, "end"):
+                out[st["next"]] = "plan"
+    if gates.get("sandbox"):
+        for name, st in flow.steps.items():
+            if st["type"] == "sandbox":
+                out[name] = "sandbox"
+    return out
+
+
+def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | None = None, pause_before=(), sandbox_up=None):
     flow = flow or load_flow("dev")
 
     def can_continue(state: DevState) -> bool:
@@ -93,6 +118,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None):
                 msg += f"\n\nOs testes FALHARAM na última tentativa. Saída:\n{state['test_output']}"
             if state["review"] and not state["approved"]:
                 msg += f"\n\nO Reviewer REPROVOU. Parecer:\n{state['review']}"
+            msg += sandbox_msg(state)
             tools, allowed = _tools_for(agent, default_all=True)
             reply = ask_tools(agent, msg, run_id=state["run_id"], step=it, tools=tools,
                               call_tool=lambda n, a: ws.call(n, a) if n in allowed else f"ERRO: ferramenta {n} não permitida",
@@ -163,6 +189,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None):
                 msg += f"\n\nOs testes FALHARAM na última tentativa. Saída:\n{state['test_output']}"
             if state["review"] and not state["approved"]:
                 msg += f"\n\nO Reviewer REPROVOU. Parecer:\n{state['review']}"
+            msg += sandbox_msg(state)
             before = spend_of(agent.name)
             try:
                 spec = harness_mod.resolve(st["harness"], agent, msg)
@@ -174,23 +201,45 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None):
             return {"iteration": it, "review": "", **_record(state, agent.name, Reply(text, cost, 0, 0), it)}
         return node
 
-    makers = {"plan": make_plan, "code": make_code, "harness": make_harness, "tests": make_tests, "review": make_review, "agent": make_agent}
-    end = lambda t: END if t == "end" else t  # noqa: E731
+    def make_sandbox(name, st):
+        def node(state):
+            if sandbox_up is None:
+                ok, log, url = False, "Este fluxo tem um passo de sandbox, mas a tarefa não pertence a um projeto com ambiente.", None
+            else:
+                ok, log, url = sandbox_up(ws.root)
+            return {"sandbox_ok": ok, "sandbox_log": log, "sandbox_url": url or "", "transcript": [
+                {"step": state["iteration"], "agent": "sandbox", "text": ("NO AR: " if ok else "FALHOU: ") + log[-700:],
+                 "cost_usd": 0.0, "tokens_in": 0, "tokens_out": 0}]}
+        return node
+
+    makers = {"sandbox": make_sandbox, "plan": make_plan, "code": make_code, "harness": make_harness, "tests": make_tests, "review": make_review, "agent": make_agent}
+    pause = set(pause_before)
+
+    def tgt(t: str) -> str:
+        if t == "end":
+            return END
+        return f"__gate__{t}" if t in pause else t
 
     g = StateGraph(DevState)
     for name, st in flow.steps.items():
         g.add_node(name, counted(makers[st["type"]](name, st)))
-    g.add_edge(START, flow.start)
+    for t in pause:   # nó de aprovação: pausa uma vez; depois de aprovado deixa passar
+        def gate(state, t=t):
+            return {"paused_at": "" if t in (state.get("gates_passed") or []) else t}
+        g.add_node(f"__gate__{t}", gate)
+        g.add_conditional_edges(f"__gate__{t}", lambda s, t=t: t if t in (s.get("gates_passed") or []) else END, {t: t, END: END})
+    g.add_edge(START, start or flow.start)
     for name, st in flow.steps.items():
         kind = st["type"]
         if kind in ("plan", "code", "harness") or (kind == "agent" and not st.get("verdict")):
-            g.add_edge(name, end(st["next"]))
-        elif kind == "tests":
-            ok, bad = end(st["on_pass"]), end(st["on_fail"])
-            g.add_conditional_edges(name, lambda s, ok=ok, bad=bad: ok if s["tests_ok"] else (bad if can_continue(s) else END),
+            g.add_edge(name, tgt(st["next"]))
+        elif kind in ("tests", "sandbox"):
+            ok, bad = tgt(st["on_pass"]), tgt(st["on_fail"])
+            flag = "tests_ok" if kind == "tests" else "sandbox_ok"
+            g.add_conditional_edges(name, lambda s, ok=ok, bad=bad, flag=flag: ok if s.get(flag) else (bad if can_continue(s) else END),
                                     {t: t for t in {ok, bad, END}})
         else:  # review ou agent com verdict
-            ok, bad = end(st["on_approve"]), end(st["on_reject"])
+            ok, bad = tgt(st["on_approve"]), tgt(st["on_reject"])
             g.add_conditional_edges(name, lambda s, ok=ok, bad=bad: ok if s["approved"] else (bad if can_continue(s) else END),
                                     {t: t for t in {ok, bad, END}})
     return g.compile()

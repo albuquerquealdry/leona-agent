@@ -5,6 +5,7 @@ Tipos de passo:
   code    agente com ferramentas altera o worktree     -> next
   harness harness externo (ex: openhands, de harnesses.yaml) altera o worktree, com o modelo e a chave do `agent` -> next
   tests   roda o pytest (sem modelo)                   -> on_pass / on_fail
+  sandbox constrói e sobe o app do projeto em Docker (sem modelo); se falhar, o log volta ao coder -> on_pass / on_fail
   review  agente aprova ou reprova o diff              -> on_approve / on_reject
   agent   passo genérico: qualquer agente, qualquer contexto
             include:     o que ele recebe (plan, test_output, review, diff, notes.<saida>)
@@ -21,7 +22,7 @@ import yaml
 from .config import ROOT
 
 FLOWS_DIR = ROOT / "flows"
-BASE_ROUTES = {"plan": ("next",), "code": ("next",), "harness": ("next",), "tests": ("on_pass", "on_fail"), "review": ("on_approve", "on_reject")}
+BASE_ROUTES = {"sandbox": ("on_pass", "on_fail"), "plan": ("next",), "code": ("next",), "harness": ("next",), "tests": ("on_pass", "on_fail"), "review": ("on_approve", "on_reject")}
 NEEDS_AGENT = {"plan", "code", "review", "agent", "harness"}
 INCLUDES = {"plan", "test_output", "review", "diff"}
 FLOW_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")

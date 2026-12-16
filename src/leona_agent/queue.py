@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .config import RUNS_DIR
 
-STATUSES = ("queued", "running", "awaiting_approval", "failed", "rejected", "pr_open")
+STATUSES = ("queued", "running", "awaiting_gate", "awaiting_approval", "failed", "rejected", "pr_open", "delivered")
 DB_PATH = RUNS_DIR / "queue.db"
 
 _SCHEMA = """
@@ -32,22 +32,23 @@ class Queue:
         self.db = sqlite3.connect(self.path)
         self.db.row_factory = sqlite3.Row
         self.db.execute(_SCHEMA)
-        try:  # migração: bancos antigos ganham a coluna flow
-            self.db.execute("ALTER TABLE jobs ADD COLUMN flow TEXT NOT NULL DEFAULT 'dev'")
-        except sqlite3.OperationalError:
-            pass
+        for col in ("flow TEXT NOT NULL DEFAULT 'dev'", "project TEXT", "gate TEXT"):   # migração: bancos antigos ganham as colunas
+            try:
+                self.db.execute(f"ALTER TABLE jobs ADD COLUMN {col}")
+            except sqlite3.OperationalError:
+                pass
         self.db.commit()
 
     @staticmethod
     def _now() -> str:
         return datetime.now().isoformat(timespec="seconds")
 
-    def add(self, task: str, workdir: str = ".", source: str = "manual", ref: str | None = None, flow: str = "dev") -> int | None:
+    def add(self, task: str, workdir: str = ".", source: str = "manual", ref: str | None = None, flow: str = "dev", project: str | None = None) -> int | None:
         """Cria um job. Devolve None se já existe um com a mesma `ref`."""
         try:
             cur = self.db.execute(
-                "INSERT INTO jobs (source, ref, task, workdir, flow, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
-                (source, ref, task, workdir, flow, self._now(), self._now()))
+                "INSERT INTO jobs (source, ref, task, workdir, flow, project, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                (source, ref, task, workdir, flow, project, self._now(), self._now()))
         except sqlite3.IntegrityError:
             return None
         self.db.commit()

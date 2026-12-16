@@ -19,6 +19,8 @@ uv run leona panel                                            # fase 5: painel e
 scripts/build-web.sh                                         # gera o front Next.js (uma vez, ou depois de mexer em web/)
 uv run leona keys sync                                       # chaves virtuais com budget diário por agente
 uv run leona flow check                                      # valida flows/dev.yaml
+uv run leona project create site-x --desc "..." --level 1 --req "requisito :: aceite"   # projeto com repositório próprio
+uv run leona add --project site-x "tarefa"                   # o worker (leona serve) executa; pausa onde a autonomia pede
 uv run leona dev --flow dev-openhands "tarefa" --workdir examples/textutils   # OpenHands escreve o código
 uv run leona eval run --label base                           # fase 6: avalia os agentes (precisa do gateway)
 uv run leona eval compare base novo                          # trocar de modelo piorou?

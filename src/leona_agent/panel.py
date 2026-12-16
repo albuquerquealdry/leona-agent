@@ -14,7 +14,7 @@ from pathlib import Path
 import requests
 import yaml
 
-from . import github, keys
+from . import actions, keys, projects, sandbox
 from .agents import TOOL_NAMES, load_agent
 from .config import AGENTS_DIR, GATEWAY_KEY, GATEWAY_URL, ROOT, RUNS_DIR
 from .flow import FLOW_NAME, flow_path, list_flows, load_flow, parse_flow
@@ -138,6 +138,8 @@ def job_rows() -> list[dict]:
         s = json.loads(d.pop("summary") or "null")
         d["files"] = s["files_changed"] if s else []
         d["agents"] = list(s["cost_by_agent"]) if s else []
+        d["sandbox_url"] = (s or {}).get("sandbox_url", "")
+        d["plan"] = (s or {}).get("plan", "") if d.get("status") == "awaiting_gate" else ""
         d["tests_ok"] = s["tests_ok"] if s else None
         d["review_ok"] = s["reviewer_approved"] if s else None
         rows.append(d)
@@ -169,26 +171,24 @@ def flow_detail(name: str) -> dict:
 
 
 def approve(job_id: int) -> dict:
-    q = Queue()
-    job = q.get(job_id)
-    if job["status"] != "awaiting_approval":
-        raise ValueError(f"job está '{job['status']}'")
-    url = github.publish(job, json.loads(job["summary"]))
-    q.update(job_id, status="pr_open", pr_url=url)
-    return {"ok": True, "url": url}
+    return actions.approve(Queue(), job_id)
 
 
 def reject(job_id: int) -> dict:
-    q = Queue()
-    job = q.get(job_id)
-    if job["status"] not in ("awaiting_approval", "failed"):
-        raise ValueError(f"job está '{job['status']}'")
-    if job["summary"]:
-        s = json.loads(job["summary"])
-        subprocess.run(["git", "worktree", "remove", "--force", s["worktree"]], cwd=ROOT, capture_output=True)
-        subprocess.run(["git", "branch", "-D", s["branch"]], cwd=ROOT, capture_output=True)
-    q.update(job_id, status="rejected")
-    return {"ok": True}
+    return actions.reject(Queue(), job_id)
+
+
+def project_rows() -> list[dict]:
+    out = []
+    for p in projects.list_projects():
+        out.append({**p.as_dict(), "gates": p.gates, "level_label": projects.LEVEL_LABEL[p.level], "app": sandbox.status(p.name, p.port),
+                    "jobs": [j.get("id") for j in job_rows() if j.get("project") == p.name]})
+    return out
+
+
+def projects_meta() -> dict:
+    return {"levels": {str(k): {"label": projects.LEVEL_LABEL[k], "gates": v} for k, v in projects.LEVELS.items()},
+            "gate_labels": projects.GATE_LABEL}
 
 
 def make_handler(port: int):
@@ -245,7 +245,7 @@ def make_handler(port: int):
                 if m := re.fullmatch(r"/api/jobs/(\d+)/chat", route):
                     return self._send(200, job_chat(int(m[1])))
                 routes = {"/api/jobs": job_rows, "/api/cost": cost_report, "/api/agents": list_agents, "/api/models": models,
-                          "/api/git": git_pending, "/api/flows": flows_overview,
+                          "/api/git": git_pending, "/api/flows": flows_overview, "/api/projects": project_rows, "/api/projects/meta": projects_meta,
                           "/api/meta": lambda: {"shapes": CAT_SHAPES, "patterns": CAT_PATTERNS, "accessories": CAT_ACCESSORIES, "tools": TOOL_NAMES},
                           "/api/flow": lambda: flow_detail((qs.get("name") or ["dev"])[0])}
                 if route in routes:
@@ -270,11 +270,24 @@ def make_handler(port: int):
                     task = str(body.get("task", "")).strip()
                     if not task:
                         raise ValueError("descreva a tarefa")
+                    if body.get("project"):
+                        proj = projects.load_project(str(body["project"]))
+                        return self._send(200, {"id": Queue().add(task, ".", flow=proj.flow, project=proj.name)})
                     flow = body.get("flow") or "dev"
                     load_flow(flow)  # valida antes de enfileirar
                     return self._send(200, {"id": Queue().add(task, body.get("workdir") or ".", flow=flow)})
                 if m := re.fullmatch(r"/api/jobs/(\d+)/(approve|reject)", route):
                     return self._send(200, (approve if m[2] == "approve" else reject)(int(m[1])))
+                if route == "/api/projects":
+                    p = projects.create_project(str(body.get("name", "")), str(body.get("description", "")), body.get("requirements") or [],
+                                                level=int(body.get("level", 1)), overrides=body.get("overrides") or {})
+                    return self._send(200, {"ok": True, "name": p.name, "port": p.port, "path": p.path})
+                if m := re.fullmatch(r"/api/projects/([a-z0-9-]+)/stop", route):
+                    return self._send(200, actions.stop_app(m[1]))
+                if m := re.fullmatch(r"/api/projects/([a-z0-9-]+)", route):
+                    p = projects.update_project(m[1], description=body.get("description"), requirements=body.get("requirements"),
+                                                level=body.get("level"), overrides=body.get("overrides"))
+                    return self._send(200, {"ok": True, "gates": p.gates})
                 if route == "/api/agents":
                     return self._send(200, write_agent(str(body.get("name", "")), body, creating=True))
                 if m := re.fullmatch(r"/api/agents/([\w-]+)/delete", route):
