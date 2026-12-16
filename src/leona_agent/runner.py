@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from . import guidelines
 from .config import LANGFUSE_URL, ROOT, RUNS_DIR
 from .dev import build_dev_graph, gate_steps
 from .flow import load_flow
@@ -58,7 +59,8 @@ def run_dev(task: str, workdir: str = ".", max_iter: int | None = None, max_cost
         echo(f"retomando {run_id} em '{start}' ({resume.get('resume_mode') or 'aprovado'})\n")
     else:
         ws.create()
-        state = {"run_id": run_id, "task": task + (project.task_suffix() if project else ""), "plan": "", "tests_ok": False, "test_output": "",
+        guide = guidelines.context(Path(project.path) if project else ROOT)   # diretrizes da casa + do projeto: todo gatinho recebe
+        state = {"run_id": run_id, "task": task + (project.task_suffix() if project else "") + guide, "guard_ok": True, "guard_report": "", "plan": "", "tests_ok": False, "test_output": "",
                  "review": "", "approved": False, "iteration": 0, "steps": 0, "notes": {}, "paused_at": "", "gates_passed": [],
                  "sandbox_ok": True, "sandbox_log": "", "sandbox_url": "", "max_iterations": max_iter or flow.max_iterations,
                  "max_cost_usd": max_cost or flow.max_cost_usd, "cost_usd": 0.0, "cost_by_agent": {}, "transcript": []}
@@ -103,12 +105,14 @@ def run_dev(task: str, workdir: str = ".", max_iter: int | None = None, max_cost
     need_tests = "tests" in kinds
     need_review = "review" in kinds or any(st["type"] == "agent" and st.get("verdict") for st in flow.steps.values())
     need_sandbox = sandbox_up is not None
+    guard_ok = "guardian" not in kinds or bool(final.get("guard_ok"))
     manager_ok = "manager" not in kinds or (final.get("notes") or {}).get("gerente_finalizou") == "1"
     ok = bool((final["tests_ok"] or not need_tests) and (final["approved"] or not need_review)
-              and (not need_sandbox or final.get("sandbox_ok")) and manager_ok)
+              and (not need_sandbox or final.get("sandbox_ok")) and manager_ok and guard_ok)
     sha = ws.commit(f"leona {run_id}: {task[:60]}") if (final["tests_ok"] or (ok and not need_tests)) else ""
     result = {**base, "commit": sha, "ok": ok, "paused_at": "", "tests_ok": bool(final["tests_ok"]), "reviewer_approved": bool(final["approved"]),
               "has_review": need_review, "has_tests": need_tests,
+              "dod": json.loads((final.get("notes") or {}).get("dod") or "null"),
               "review": final["review"], "test_output": final["test_output"][-1500:], "diff_path": str(out / "diff.patch"),
               "files_changed": sorted({l[6:] for l in diff.splitlines() if l.startswith("+++ b/")})}
     (out / "resultado.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))

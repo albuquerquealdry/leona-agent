@@ -7,6 +7,7 @@ Tipos de passo:
   tests   roda o pytest (sem modelo)                   -> on_pass / on_fail
   manager um GERENTE quebra o pedido em tarefas num quadro, distribui para o `team`, revisa e pede refação -> next
             team: [agentes]   max_rounds: rodadas de gestão (padrão 4)   max_tasks: tarefas no quadro (padrão 8)
+  guardian o GUARDIÃO confere a definição de pronto das diretrizes (sem modelo) -> on_pass / on_fail
   sandbox constrói e sobe o app do projeto em Docker (sem modelo); se falhar, o log volta ao coder -> on_pass / on_fail
   review  agente aprova ou reprova o diff              -> on_approve / on_reject
   agent   passo genérico: qualquer agente, qualquer contexto
@@ -24,7 +25,7 @@ import yaml
 from .config import ROOT
 
 FLOWS_DIR = ROOT / "flows"
-BASE_ROUTES = {"manager": ("next",), "sandbox": ("on_pass", "on_fail"), "plan": ("next",), "code": ("next",), "harness": ("next",), "tests": ("on_pass", "on_fail"), "review": ("on_approve", "on_reject")}
+BASE_ROUTES = {"guardian": ("on_pass", "on_fail"), "manager": ("next",), "sandbox": ("on_pass", "on_fail"), "plan": ("next",), "code": ("next",), "harness": ("next",), "tests": ("on_pass", "on_fail"), "review": ("on_approve", "on_reject")}
 NEEDS_AGENT = {"plan", "code", "review", "agent", "harness", "manager"}
 INCLUDES = {"plan", "test_output", "review", "diff"}
 FLOW_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")

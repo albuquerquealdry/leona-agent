@@ -111,6 +111,10 @@ function JobRow({ job, agents, onChange }: { job: Job; agents: Record<string, Ag
             {job.tests_ok !== null && job.tests_ok !== undefined && <span className="tag">{job.tests_ok ? "✓ testes passando" : "✗ testes falhando"}</span>}
             {job.review_ok !== null && job.review_ok !== undefined && <span className="tag">{job.review_ok ? "✓ reviewer aprovou" : "✗ reviewer não aprovou"}</span>}
           </div>
+          {job.dod && job.dod.length > 0 && (
+            <div className="dod"><b>Definição de pronto (Guardião)</b>
+              <div className="chips">{job.dod.map((c) => <span key={c.id} className={`tag ${c.ok ? "" : "solid"}`} title={c.detail}>{c.ok ? "✓" : "✗"} {c.label}</span>)}</div>
+              {job.dod.filter((c) => !c.ok).map((c) => <span key={c.id} className="muted" style={{ fontSize: ".82rem" }}>{c.label}: {c.detail}</span>)}</div>)}
           {job.error && <p className="muted" style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.error}</p>}
           {job.status === "awaiting_gate" && job.gate === "plan" && job.plan && <div className="card" style={{ background: "var(--paper)" }}><b>Plano proposto, para você aprovar</b><pre style={{ whiteSpace: "pre-wrap", font: "inherit", margin: "8px 0 0" }}>{job.plan}</pre></div>}
           <div className="actions">

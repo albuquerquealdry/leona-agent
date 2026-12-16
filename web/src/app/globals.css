@@ -183,3 +183,4 @@ table.audit td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-ali
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
 .tabs button{border:0;background:none;color:var(--muted);font:500 .92rem var(--sans);padding:8px 14px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
 .tabs button.on{color:var(--strong);border-bottom-color:var(--strong)}.tabs button:hover{color:var(--text)}
+.dod{display:flex;flex-direction:column;gap:6px}

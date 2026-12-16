@@ -6,6 +6,7 @@ import type { Gate, Project, ProjectsMeta } from "@/lib/types";
 import { Cat } from "@/components/Cat";
 import { PageHead } from "@/components/ui";
 import { ProjectForm } from "@/components/ProjectForm";
+import { ProjectGuidelines } from "@/components/ProjectGuidelines";
 
 export default function Projetos() {
   const list = useApi<Project[]>("/api/projects", 10000), meta = useApi<ProjectsMeta>("/api/projects/meta");
@@ -40,6 +41,7 @@ export default function Projetos() {
                 {p.app.running && <button className="btn ghost sm" onClick={() => stop(p.name)}>Parar o app</button>}
                 <button className="btn ghost sm" onClick={() => setEditing(p.name)}>Editar</button>
               </div>
+              <ProjectGuidelines name={p.name} />
             </section>
           ))}
         {list.data?.length === 0 && editing !== "new" && <div className="card empty"><Cat shape="round" mood="sleep" size={84} /><p style={{ margin: 0 }}>Nenhum projeto ainda. Crie o primeiro e descreva o que ele precisa fazer.</p></div>}

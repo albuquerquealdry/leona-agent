@@ -9,7 +9,7 @@ export type Gate = "plan" | "sandbox" | "deliver";
 export type Job = {
   id: number; source: string; ref: string | null; task: string; workdir: string; flow: string; status: Status;
   run_id: string | null; branch: string | null; cost_usd: number; pr_url: string | null; error: string | null;
-  created_at: string; updated_at: string; project: string | null; gate: Gate | null; sandbox_url: string; plan: string; suggestions: { message: string; options: string[] } | null; progress: string; files: string[]; agents: string[]; tests_ok: boolean | null; review_ok: boolean | null;
+  created_at: string; updated_at: string; project: string | null; gate: Gate | null; sandbox_url: string; plan: string; suggestions: { message: string; options: string[] } | null; progress: string; dod: { id: string; label: string; ok: boolean; detail: string }[] | null; files: string[]; agents: string[]; tests_ok: boolean | null; review_ok: boolean | null;
 };
 export type ChatMsg = { step: number; agent: string; text: string; cost_usd: number; tokens_in: number; tokens_out: number };
 export type CostRow = { name: string; usd: number; calls: number };
@@ -19,7 +19,7 @@ export type Cost = {
 };
 export type FlowInfo = { name: string; steps: number; ok: boolean; erro?: string };
 export type Step = {
-  type: "plan" | "code" | "tests" | "review" | "agent" | "harness" | "sandbox" | "manager"; harness?: string; agent?: string; next?: string; on_pass?: string; on_fail?: string;
+  type: "plan" | "code" | "tests" | "review" | "agent" | "harness" | "sandbox" | "manager" | "guardian"; harness?: string; agent?: string; next?: string; on_pass?: string; on_fail?: string;
   on_approve?: string; on_reject?: string; verdict?: boolean; include?: string[]; output?: string; instruction?: string;
   team?: string[]; max_rounds?: number; max_tasks?: number;
 };

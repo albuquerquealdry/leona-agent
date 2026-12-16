@@ -4,6 +4,7 @@ Tipos: plan, code, tests (pytest de verdade, sem modelo), review e o genérico `
 Travas: iterações do `code`, custo da rodada e total de passos, para nenhum laço rodar para sempre.
 """
 import hashlib
+import json
 import operator
 from typing import Annotated, TypedDict
 
@@ -11,7 +12,7 @@ from langgraph.graph import END, START, StateGraph
 
 from dataclasses import replace
 
-from . import board, toolkit
+from . import board, guidelines, toolkit
 from .agents import effective_grants, load_agent
 from .toolruntime import Runtime
 from .flow import Flow, load_flow
@@ -45,6 +46,8 @@ class DevState(TypedDict):
     sandbox_ok: bool
     sandbox_log: str
     sandbox_url: str
+    guard_ok: bool
+    guard_report: str
     transcript: Annotated[list[dict], operator.add]
 
 
@@ -81,6 +84,12 @@ def review_msg(state) -> str:
     if rv.startswith("Pedido do dono"):
         return f"\n\nO DONO pediu este ajuste (atenda e mantenha o que já estava certo):\n{rv}"
     return f"\n\nO Reviewer REPROVOU. Parecer:\n{rv}"
+
+
+def guard_msg(state) -> str:
+    if state.get("guard_report") and not state.get("guard_ok", True):
+        return f"\n\nO GUARDIÃO devolveu o trabalho: falta cumprir a definição de pronto das diretrizes.\n{state['guard_report']}\nCorrija os itens com ✗."
+    return ""
 
 
 def sandbox_msg(state) -> str:
@@ -135,7 +144,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
             msg = f"Tarefa:\n{state['task']}\n\nPlano:\n{state['plan']}\n\nPasta do projeto: {ws.workdir}"
             if not state["tests_ok"] and state["test_output"]:
                 msg += f"\n\nOs testes FALHARAM na última tentativa. Saída:\n{state['test_output']}"
-            msg += review_msg(state) + sandbox_msg(state)
+            msg += review_msg(state) + sandbox_msg(state) + guard_msg(state)
             tools, allowed, agent = _tools_for(agent, default_all=True)
             rt = Runtime(ws, state["run_id"])
             reply = ask_tools(agent, msg, run_id=state["run_id"], step=it, tools=tools, call_tool=lambda n, a: rt.call(agent, n, a),
@@ -212,7 +221,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
             msg = f"Tarefa:\n{state['task']}\n\nPlano:\n{state['plan']}\n\nPasta do projeto: {ws.workdir}"
             if not state["tests_ok"] and state["test_output"]:
                 msg += f"\n\nOs testes FALHARAM na última tentativa. Saída:\n{state['test_output']}"
-            msg += review_msg(state) + sandbox_msg(state)
+            msg += review_msg(state) + sandbox_msg(state) + guard_msg(state)
             before = spend_of(agent.name)
             try:
                 spec = harness_mod.resolve(st["harness"], agent, msg)
@@ -308,6 +317,8 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                 if cost >= state["max_cost_usd"]:
                     break
                 ctx = (f"Pedido do dono:\n{state['task']}\n\nSeu time:\n{roster}\n\nQuadro de tarefas:\n{board.text(run_id)}")
+                if state.get("guard_report") and not state.get("guard_ok", True):
+                    ctx += f"\n\nO GUARDIÃO devolveu o trabalho do time (definição de pronto):\n{state['guard_report']}\nCrie tarefas para corrigir."
                 if not state["tests_ok"] and state["test_output"]:
                     ctx += f"\n\nOs TESTES do projeto falharam depois do trabalho do time. Saída:\n{state['test_output'][-1500:]}\nCrie tarefas para corrigir."
                 ctx += f"\n\nRodada {rnd + 1} de {max_rounds}. Crie tarefas, revise as que estão em review, ou finalize."
@@ -342,7 +353,19 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                     "notes": {st.get("output", name): summary, "gerente_finalizou": "1" if finished else ""}}
         return node
 
-    makers = {"manager": make_manager, "sandbox": make_sandbox, "plan": make_plan, "code": make_code, "harness": make_harness, "tests": make_tests, "review": make_review, "agent": make_agent}
+    has_tests = any(st["type"] == "tests" for st in flow.steps.values())
+
+    def make_guardian(name, st):
+        """Confere sozinho a definição de pronto (diretrizes da casa + do projeto). Sem modelo: é trava, não opinião."""
+        def node(state):
+            res = guidelines.check(ws.root, ws.diff(), state["tests_ok"] if has_tests else None)
+            ok = all(r["ok"] for r in res)
+            text = guidelines.report(res)
+            return {"guard_ok": ok, "guard_report": text, "notes": {"dod": json.dumps(res, ensure_ascii=False)}, "transcript": [
+                {"step": state["iteration"], "agent": "guardiao", "text": ("PRONTO\n" if ok else "DEVOLVIDO\n") + text, "cost_usd": 0.0, "tokens_in": 0, "tokens_out": 0}]}
+        return node
+
+    makers = {"guardian": make_guardian, "manager": make_manager, "sandbox": make_sandbox, "plan": make_plan, "code": make_code, "harness": make_harness, "tests": make_tests, "review": make_review, "agent": make_agent}
     pause = set(pause_before)
 
     def tgt(t: str) -> str:
@@ -363,9 +386,9 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
         kind = st["type"]
         if kind in ("plan", "code", "harness", "manager") or (kind == "agent" and not st.get("verdict")):
             g.add_edge(name, tgt(st["next"]))
-        elif kind in ("tests", "sandbox"):
+        elif kind in ("tests", "sandbox", "guardian"):
             ok, bad = tgt(st["on_pass"]), tgt(st["on_fail"])
-            flag = "tests_ok" if kind == "tests" else "sandbox_ok"
+            flag = {"tests": "tests_ok", "sandbox": "sandbox_ok", "guardian": "guard_ok"}[kind]
             g.add_conditional_edges(name, lambda s, ok=ok, bad=bad, flag=flag: ok if s.get(flag) else (bad if can_continue(s) else END),
                                     {t: t for t in {ok, bad, END}})
         else:  # review ou agent com verdict

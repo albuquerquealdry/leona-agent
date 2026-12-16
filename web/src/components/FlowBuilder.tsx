@@ -12,13 +12,14 @@ export const STEP_TYPES: Record<Kind, { label: string; desc: string; agent: bool
   code: { label: "Programador", desc: "Altera o código com as ferramentas dele.", agent: true },
   harness: { label: "OpenHands", desc: "Um harness externo escreve o código.", agent: true },
   tests: { label: "Testes", desc: "Roda o pytest. Sem modelo.", agent: false },
+  guardian: { label: "Guardião", desc: "Confere a definição de pronto das diretrizes (README, segredos, testes). Sem modelo.", agent: false },
   sandbox: { label: "Sandbox Docker", desc: "Sobe o app do projeto e confere se responde.", agent: false },
   review: { label: "Revisor", desc: "Aprova ou reprova o trabalho.", agent: true },
   agent: { label: "Agente livre", desc: "Qualquer gatinho, com o contexto que você escolher.", agent: true },
 };
 const ROUTE_LABEL: Record<string, string> = { next: "Depois vai para", on_pass: "Se passar", on_fail: "Se falhar", on_approve: "Se aprovar", on_reject: "Se reprovar" };
 const routesOf = (st: Step): string[] => st.type === "agent" ? (st.verdict ? ["on_approve", "on_reject"] : ["next"])
-  : ({ plan: ["next"], code: ["next"], harness: ["next"], manager: ["next"], tests: ["on_pass", "on_fail"], sandbox: ["on_pass", "on_fail"], review: ["on_approve", "on_reject"] } as Record<string, string[]>)[st.type];
+  : ({ plan: ["next"], code: ["next"], harness: ["next"], manager: ["next"], guardian: ["on_pass", "on_fail"], tests: ["on_pass", "on_fail"], sandbox: ["on_pass", "on_fail"], review: ["on_approve", "on_reject"] } as Record<string, string[]>)[st.type];
 const INCLUDES = [["plan", "o plano"], ["test_output", "saída dos testes"], ["review", "parecer anterior"], ["diff", "o diff"]];
 
 function defaultStep(kind: Kind, agents: Agent[]): Step {
@@ -52,7 +53,7 @@ export function FlowBuilder({ name, initial, agents, onSaved }: { name: string; 
   const target = (v?: string) => (v && (v === "end" || names.includes(v)) ? v : "end");
 
   const add = (kind: Kind) => {
-    const baseName = { manager: "gerente", plan: "planejar", code: "programar", harness: "openhands", tests: "testar", sandbox: "sandbox", review: "revisar", agent: "agente" }[kind];
+    const baseName = { manager: "gerente", plan: "planejar", code: "programar", harness: "openhands", tests: "testar", guardian: "guardiao", sandbox: "sandbox", review: "revisar", agent: "agente" }[kind];
     let n = baseName, i = 2; while (doc.steps[n]) n = `${baseName}${i++}`;
     const st: Step = { ...defaultStep(kind, agents) };
     for (const r of routesOf(st)) (st as unknown as Record<string, string>)[r] = "end";
@@ -97,7 +98,7 @@ export function FlowBuilder({ name, initial, agents, onSaved }: { name: string; 
           <h3>Passos</h3>
           {names.map((n, i) => (
             <div key={n} className={`fb-item ${sel === n ? "on" : ""}`} onClick={() => setSel(n)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(n)}>
-              <AgentCat agents={byName} name={doc.steps[n].type === "tests" ? "tester" : doc.steps[n].type === "sandbox" ? "sandbox" : doc.steps[n].agent ?? ""} size={30} />
+              <AgentCat agents={byName} name={doc.steps[n].type === "tests" ? "tester" : doc.steps[n].type === "sandbox" ? "sandbox" : doc.steps[n].type === "guardian" ? "guardiao" : doc.steps[n].agent ?? ""} size={30} />
               <span style={{ minWidth: 0 }}><b>{n}</b><span className="muted">{STEP_TYPES[doc.steps[n].type]?.label}{doc.start === n ? " · começa aqui" : ""}</span></span>
               <span className="fb-move"><button className="btn ghost sm" onClick={(e) => { e.stopPropagation(); move(n, -1); }} disabled={i === 0} aria-label="subir">↑</button>
                 <button className="btn ghost sm" onClick={(e) => { e.stopPropagation(); move(n, 1); }} disabled={i === names.length - 1} aria-label="descer">↓</button></span>

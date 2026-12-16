@@ -5,6 +5,7 @@ from leona_agent.llm import Reply
 
 class FakeWs:
     workdir = "."
+    root = __import__("pathlib").Path(__file__).resolve().parents[1]   # tem README: o guardião do fluxo dev passa
 
     def __init__(self, test_results):
         self.results = iter(test_results)

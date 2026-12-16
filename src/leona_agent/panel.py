@@ -14,7 +14,7 @@ from pathlib import Path
 import requests
 import yaml
 
-from . import actions, board, connections, keys, projects, sandbox, toolkit, toolruntime
+from . import actions, board, connections, guidelines, keys, projects, sandbox, toolkit, toolruntime
 from .agents import TOOL_NAMES, effective_grants, load_agent
 from .config import AGENTS_DIR, GATEWAY_KEY, GATEWAY_URL, ROOT, RUNS_DIR
 from .flow import FLOW_NAME, flow_path, list_flows, load_flow, parse_flow
@@ -170,6 +170,7 @@ def job_rows() -> list[dict]:
         d["agents"] = list(s["cost_by_agent"]) if s else []
         d["sandbox_url"] = (s or {}).get("sandbox_url", "")
         d["suggestions"] = (s or {}).get("suggestions")
+        d["dod"] = (s or {}).get("dod")
         d["progress"] = _progress(d["run_id"]) if d.get("status") == "running" else ""
         d["plan"] = (s or {}).get("plan", "") if d.get("status") == "awaiting_gate" else ""
         d["tests_ok"] = s["tests_ok"] if s and s.get("has_tests", True) else None
@@ -221,6 +222,43 @@ def project_rows() -> list[dict]:
 def projects_meta() -> dict:
     return {"levels": {str(k): {"label": projects.LEVEL_LABEL[k], "gates": v} for k, v in projects.LEVELS.items()},
             "gate_labels": projects.GATE_LABEL}
+
+
+def guidelines_get() -> dict:
+    return {"text": guidelines.house_text(), "rules": guidelines.house_rules(), "labels": guidelines.CHECKS}
+
+
+def guidelines_save(body: dict) -> dict:
+    rules = {}
+    for k, default in guidelines.DEFAULTS.items():
+        v = (body.get("rules") or {}).get(k, default)
+        rules[k] = max(50, min(int(v), 20000)) if isinstance(default, int) and not isinstance(default, bool) else bool(v)
+    text = str(body.get("text", "")).strip()
+    if len(text) < 20:
+        raise ValueError("as diretrizes estão curtas demais")
+    guidelines.HOUSE_DIR.mkdir(exist_ok=True)
+    (guidelines.HOUSE_DIR / "casa.md").write_text(text + "\n")
+    (guidelines.HOUSE_DIR / "casa.yaml").write_text("# Definição de pronto: o que o Guardião confere sozinho. Editado pelo painel.\n"
+                                                    + yaml.safe_dump({"definicao_de_pronto": rules}, sort_keys=False, allow_unicode=True))
+    return {"ok": True}
+
+
+def project_guidelines_get(name: str) -> dict:
+    p = projects.load_project(name)
+    return {"text": guidelines.project_text(Path(p.path))}
+
+
+def project_guidelines_save(name: str, text: str) -> dict:
+    """Grava o AGENTS.md na main do repositório do projeto e commita (a main precisa continuar limpa para as entregas)."""
+    p = projects.load_project(name)
+    repo = Path(p.path)
+    if projects._git(repo, "status", "--porcelain"):
+        raise ValueError(f"a main de {name} tem alterações não commitadas; resolva antes de mudar as diretrizes")
+    (repo / "AGENTS.md").write_text(str(text).strip() + "\n")
+    projects._git(repo, "add", "AGENTS.md")
+    if projects._git(repo, "status", "--porcelain"):
+        projects._git(repo, "commit", "-q", "-m", "atualiza as diretrizes do projeto (AGENTS.md)")
+    return {"ok": True}
 
 
 def approvals_rows() -> list[dict]:
@@ -291,6 +329,8 @@ def make_handler(port: int):
                 route, qs = u.path, parse_qs(u.query)
                 if not route.startswith("/api/"):
                     return self._static(route)
+                if m := re.fullmatch(r"/api/projects/([a-z0-9-]+)/guidelines", route):
+                    return self._send(200, project_guidelines_get(m[1]))
                 if m := re.fullmatch(r"/api/jobs/(\d+)/board", route):
                     rid = Queue().get(int(m[1]))["run_id"]
                     return self._send(200, board.tasks(rid) if rid else [])
@@ -299,7 +339,7 @@ def make_handler(port: int):
                 routes = {"/api/jobs": job_rows, "/api/cost": cost_report, "/api/agents": list_agents, "/api/models": models,
                           "/api/git": git_pending, "/api/flows": flows_overview, "/api/tools": toolkit.public_catalog, "/api/connections": connections.public,
                           "/api/approvals": approvals_rows, "/api/audit": lambda: toolruntime.audit(int((qs.get("limit") or ["100"])[0]), (qs.get("external") or ["0"])[0] == "1"),
-                          "/api/connection-types": lambda: connections.TYPES, "/api/projects": project_rows, "/api/projects/meta": projects_meta,
+                          "/api/connection-types": lambda: connections.TYPES, "/api/guidelines": guidelines_get, "/api/projects": project_rows, "/api/projects/meta": projects_meta,
                           "/api/meta": lambda: {"shapes": CAT_SHAPES, "patterns": CAT_PATTERNS, "accessories": CAT_ACCESSORIES, "tools": TOOL_NAMES},
                           "/api/flow": lambda: flow_detail((qs.get("name") or ["dev"])[0])}
                 if route in routes:
@@ -346,6 +386,10 @@ def make_handler(port: int):
                     p = projects.update_project(m[1], description=body.get("description"), requirements=body.get("requirements"),
                                                 level=body.get("level"), overrides=body.get("overrides"))
                     return self._send(200, {"ok": True, "gates": p.gates})
+                if route == "/api/guidelines":
+                    return self._send(200, guidelines_save(body))
+                if m := re.fullmatch(r"/api/projects/([a-z0-9-]+)/guidelines", route):
+                    return self._send(200, project_guidelines_save(m[1], str(body.get("text", ""))))
                 if route == "/api/connections":
                     connections.upsert(str(body.get("name", "")), str(body.get("type", "")), str(body.get("secret", "")), str(body.get("note", "")))
                     return self._send(200, {"ok": True})

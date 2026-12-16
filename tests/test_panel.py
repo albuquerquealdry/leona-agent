@@ -160,3 +160,26 @@ def test_fluxo_pode_ser_salvo_pelo_editor_visual_como_objeto(srv, tmp_path, monk
 def test_perfil_do_agente_so_aceita_campos_conhecidos():
     p = panel._profile({"objective": "x" * 5000, "rules": ["a"] * 50, "manual": 1, "hack": "nao"})
     assert len(p["objective"]) == 2000 and len(p["rules"]) == 20 and p["manual"] is True and "hack" not in p
+
+
+def test_diretrizes_da_casa_pela_api(srv, tmp_path, monkeypatch):
+    from leona_agent import guidelines
+    monkeypatch.setattr(guidelines, "HOUSE_DIR", tmp_path / "diretrizes")
+    assert _req(srv, "/api/guidelines", {"text": "curto", "rules": {}})[0] == 400
+    code, _ = _req(srv, "/api/guidelines", {"text": "# Diretrizes\nSempre escreva testes e documente.", "rules": {"changelog": True, "max_linhas_alteradas": 10, "inventada": True}})
+    assert code == 200
+    r = json.loads(_req(srv, "/api/guidelines")[1])
+    assert r["rules"]["changelog"] is True and r["rules"]["max_linhas_alteradas"] == 50 and "inventada" not in r["rules"] and "Sempre escreva" in r["text"]
+
+
+def test_diretrizes_do_projeto_viram_agents_md_commitado(srv, tmp_path, monkeypatch):
+    import subprocess
+    from leona_agent import projects as P
+    monkeypatch.setattr(P, "PROJECTS_DIR", tmp_path / "cadastro")
+    monkeypatch.setenv("LEONA_PROJECTS_HOME", str(tmp_path / "home"))
+    P.create_project("loja")
+    assert _req(srv, "/api/projects/loja/guidelines", {"text": "Use FastAPI na porta 8000."})[0] == 200
+    repo = tmp_path / "home" / "loja"
+    assert (repo / "AGENTS.md").read_text().startswith("Use FastAPI")
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True).stdout == "", "a main continua limpa"
+    assert "Use FastAPI" in json.loads(_req(srv, "/api/projects/loja/guidelines")[1])["text"]

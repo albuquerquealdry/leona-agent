@@ -1,7 +1,7 @@
 "use client";
 import { Cat, type CatSpec, type Mood } from "./Cat";
 import type { Agent, Status } from "@/lib/types";
-import { SANDBOX_CAT, TESTER_CAT } from "./Cat";
+import { GUARDIAN_CAT, SANDBOX_CAT, TESTER_CAT } from "./Cat";
 
 export function PageHead({ title, lead, cat }: { title: string; lead?: string; cat?: React.ReactNode }) {
   return (
@@ -16,6 +16,7 @@ export function PageHead({ title, lead, cat }: { title: string; lead?: string; c
 export function agentCat(agents: Record<string, Agent> | undefined, name: string): CatSpec {
   if (name === "tester") return TESTER_CAT;
   if (name === "sandbox") return SANDBOX_CAT;
+  if (name === "guardiao") return GUARDIAN_CAT;
   return agents?.[name]?.cat ?? { shape: "sitting", pattern: "none", accessory: "none" };
 }
 

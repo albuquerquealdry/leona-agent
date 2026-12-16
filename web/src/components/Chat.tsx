@@ -6,6 +6,7 @@ import type { Mood } from "./Cat";
 
 function moodFor(m: ChatMsg): Mood {
   if (m.agent === "tester") return m.text.startsWith("PASSARAM") ? "happy" : "sad";
+  if (m.agent === "guardiao") return m.text.startsWith("PRONTO") ? "happy" : "angry";
   if (m.agent === "sandbox") return m.text.startsWith("NO AR") ? "happy" : "sad";
   const first = (m.text || "").trim().split("\n")[0].toUpperCase();
   if (first.includes("VEREDITO: APROVADO")) return "happy";

@@ -16,5 +16,9 @@ steps:
     next: tester
   tester:
     type: tests
+    on_pass: guardiao
+    on_fail: gerente
+  guardiao:
+    type: guardian
     on_pass: end
     on_fail: gerente

@@ -16,6 +16,10 @@ steps:
     next: tester
   tester:
     type: tests
+    on_pass: guardiao
+    on_fail: coder
+  guardiao:
+    type: guardian
     on_pass: reviewer
     on_fail: coder
   reviewer:
