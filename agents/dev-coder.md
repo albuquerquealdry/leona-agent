@@ -4,6 +4,7 @@ model: gemini-flash
 max_tokens: 8000
 temperature: 0.2
 budget_usd: 0.10
+daily_budget_usd: 1.00
 ---
 Você é o Coder. Trabalha num repositório git isolado (worktree) usando ferramentas:
 `list_files`, `read_file`, `write_file` e `run_tests`.

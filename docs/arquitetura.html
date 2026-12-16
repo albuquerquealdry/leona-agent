@@ -248,10 +248,10 @@ a { color: var(--accent); }
           <p class="done">Pronto quando: uma tarefa simples vira um diff com testes passando, sem eu tocar no código.</p>
         </div>
       </li>
-      <li class="phase now">
+      <li class="phase">
         <div class="badge">4</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Do ticket ao PR</h3><span class="tag">no ar, falta o gh</span></div>
+          <div class="phase-head"><h3>Do ticket ao PR</h3><span class="tag">concluída, falta o gh</span></div>
           <ul>
             <li>Gatilho: <code>leona add "tarefa"</code> hoje; issues do GitHub com label <code>leona</code> (só as do dono do repo) assim que o <code>gh</code> estiver instalado. Por polling, sem expor porta.</li>
             <li>Fila em SQLite, worker (<code>leona serve</code>) que roda jobs em segundo plano e para em <code>awaiting_approval</code>. Serviço launchd pronto em <code>scripts/install-service.sh</code>.</li>
@@ -260,14 +260,14 @@ a { color: var(--accent); }
           <p class="done">Pronto quando: abro uma issue, vou fazer outra coisa e recebo um PR com resumo e custo.</p>
         </div>
       </li>
-      <li class="phase">
+      <li class="phase now">
         <div class="badge">5</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Painel de fluxos e custo</h3></div>
+          <div class="phase-head"><h3>Painel de fluxos e custo</h3><span class="tag">no ar</span></div>
           <ul>
-            <li>Fluxos configuráveis em painel (n8n ou Dify), versionados no repo.</li>
-            <li>Dashboard de custo por agente, etapa, tarefa e provider.</li>
-            <li>Budget por agente com corte automático.</li>
+            <li>Fluxo em <code>flows/dev.yaml</code> (passos, tipos e rotas), validado antes de salvar e editável no painel. Painel próprio em <code>uv run leona panel</code> (localhost:8088): jobs, custo, agentes e fluxo. Decidi não usar n8n/Dify aqui: o fluxo já é um arquivo versionado e o painel edita esse arquivo. O n8n pode voltar só como gatilho (Jira etc.).</li>
+            <li>Dashboard de custo por agente, modelo, provider, dia e rodada, lendo o gateway.</li>
+            <li>Chave virtual por agente com budget diário: o gateway bloqueia sozinho (HTTP 422) quando estoura. <code>uv run leona keys sync</code>.</li>
           </ul>
           <p class="done">Pronto quando: crio um fluxo novo no painel sem mexer em código e vejo quanto ele gastou.</p>
         </div>
@@ -275,7 +275,7 @@ a { color: var(--accent); }
       <li class="phase">
         <div class="badge">6</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Deploy e maturidade</h3></div>
+          <div class="phase-head"><h3>Deploy e maturidade</h3><span class="tag next">próxima</span></div>
           <ul>
             <li>CI/CD com gate de aprovação e rollback.</li>
             <li>Fallback automático entre providers e roteamento por custo.</li>

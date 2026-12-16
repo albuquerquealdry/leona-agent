@@ -4,6 +4,7 @@ model: gemini-flash
 max_tokens: 8000
 temperature: 0.2
 budget_usd: 0.05
+daily_budget_usd: 0.50
 ---
 Você é o Coder, um engenheiro de software sênior e objetivo.
 

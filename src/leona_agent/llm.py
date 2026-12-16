@@ -1,12 +1,30 @@
 """Toda chamada de modelo passa pelo gateway LiteLLM (nunca direto no provider)."""
 from dataclasses import dataclass
 
-from openai import OpenAI
+from openai import APIStatusError, OpenAI
 
 from .agents import Agent
 from .config import GATEWAY_KEY, GATEWAY_URL
+from .keys import key_for
 
-_client = OpenAI(base_url=GATEWAY_URL, api_key=GATEWAY_KEY or "sem-chave")
+_clients: dict[str, OpenAI] = {}
+
+
+def _client_for(agent: Agent) -> OpenAI:
+    """Cada agente usa a própria chave virtual (budget diário no gateway); sem chave, cai na do gateway."""
+    key = key_for(agent.name) or GATEWAY_KEY or "sem-chave"
+    if key not in _clients:
+        _clients[key] = OpenAI(base_url=GATEWAY_URL, api_key=key)
+    return _clients[key]
+
+
+def _create(agent: Agent, **kwargs):
+    try:
+        return _client_for(agent).chat.completions.with_raw_response.create(**kwargs)
+    except APIStatusError as e:
+        if "budget_exceeded" in str(e) or "Budget has been exceeded" in str(e):
+            raise BudgetExceeded(f"{agent.name}: orçamento diário do gateway esgotado") from e
+        raise
 
 
 @dataclass
@@ -25,8 +43,8 @@ def ask(agent: Agent, user_message: str, *, run_id: str, step: int, spent_by_age
     """Chama o modelo do agente. Marca a chamada com run/agente/etapa para o Langfuse e o custo por tag."""
     if spent_by_agent >= agent.budget_usd:
         raise BudgetExceeded(f"{agent.name} passou do orçamento (US$ {spent_by_agent:.4f} / {agent.budget_usd})")
-    raw = _client.chat.completions.with_raw_response.create(
-        model=agent.model,
+    raw = _create(
+        agent, model=agent.model,
         temperature=agent.temperature,
         max_tokens=agent.max_tokens,
         messages=[
@@ -63,8 +81,8 @@ def ask_tools(agent: Agent, user_message: str, *, run_id: str, step: int, tools:
     for _ in range(max_turns):
         if spent_by_agent + total_cost >= agent.budget_usd:
             raise BudgetExceeded(f"{agent.name} passou do orçamento (US$ {spent_by_agent + total_cost:.4f} / {agent.budget_usd})")
-        raw = _client.chat.completions.with_raw_response.create(
-            model=agent.model, temperature=agent.temperature, max_tokens=agent.max_tokens,
+        raw = _create(
+            agent, model=agent.model, temperature=agent.temperature, max_tokens=agent.max_tokens,
             messages=messages, tools=tools,
             extra_body={"metadata": {
                 "session_id": run_id, "trace_name": f"leona-run {run_id}",

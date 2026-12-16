@@ -28,6 +28,8 @@ PT-BR, casual. O dono quer entender cada passo: explicar o conceito antes de exe
 - `src/leona_agent/workspace.py` worktree git isolado + ferramentas do modelo (só ler/escrever no worktree e `run_tests`; nunca comando livre)
 - `src/leona_agent/dev.py` grafo Planner, Coder, Tester (pytest), Reviewer
 - `src/leona_agent/{queue,worker,runner,github,notify}.py` fila SQLite, worker, execução de rodada, integração GitHub e avisos
+- `flows/dev.yaml` fluxo em YAML (passos, tipos, rotas, limites); `uv run leona flow check` valida
+- `src/leona_agent/{flow,keys,panel}.py` + `panel.html` motor de fluxo, chaves virtuais por agente (budget diário no gateway), painel local (`uv run leona panel`, porta 8088)
 - `infra/launchd/` e `scripts/install-service.sh` serviço do worker no macOS
 - `examples/` projetos-alvo para os agentes trabalharem
 - `tests/` testes sem chamar modelo (`uv run pytest`)
@@ -37,3 +39,7 @@ PT-BR, casual. O dono quer entender cada passo: explicar o conceito antes de exe
 ## Credenciais
 
 Segredos ficam só em `infra/.env` (ignorado). Um resumo de endereços e senhas fica em `~/Desktop/leona-agent-credenciais.txt`, fora do repo. Ao subir um serviço novo, atualizar esse arquivo.
+
+## Painel e arquivos de configuração
+
+O painel edita `agents/*.md` e `flows/*.yaml`. Essas mudanças são arquivos do repo: depois de salvar no painel, commitar e pushar (o painel mostra um aviso do que está pendente). Chaves virtuais dos agentes ficam em `runs/agent-keys.json` (ignorado).

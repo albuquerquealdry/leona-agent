@@ -12,7 +12,8 @@ class Agent:
     system: str
     max_tokens: int = 4000
     temperature: float = 0.2
-    budget_usd: float = 0.05
+    budget_usd: float = 0.05          # teto por rodada (aplicado no código)
+    daily_budget_usd: float = 0.50    # teto por dia (aplicado pelo gateway, com chave virtual própria)
 
 
 def load_agent(name: str) -> Agent:

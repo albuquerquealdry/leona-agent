@@ -2,7 +2,7 @@
 import time
 import traceback
 
-from . import github
+from . import github, keys
 from .notify import notify
 from .queue import Queue
 from .runner import run_dev
@@ -19,7 +19,7 @@ def intake_issues(q: Queue, label: str = "leona") -> int:
     return n
 
 
-def process_one(q: Queue, runner=run_dev, max_iter: int = 4, max_cost: float = 0.30) -> bool:
+def process_one(q: Queue, runner=run_dev, max_iter: int | None = None, max_cost: float | None = None) -> bool:
     """Executa o próximo job da fila. Devolve False se não havia nenhum."""
     job = q.claim_next()
     if job is None:
@@ -44,6 +44,10 @@ def process_one(q: Queue, runner=run_dev, max_iter: int = 4, max_cost: float = 0
 
 
 def serve(q: Queue, interval: int = 30, once: bool = False) -> None:
+    try:
+        print(f"chaves dos agentes: {keys.sync_all()}", flush=True)
+    except Exception as e:  # noqa: BLE001 - sem gateway o worker ainda sobe e usa a chave mestra
+        print(f"sync de chaves falhou ({e}); usando a chave do gateway", flush=True)
     n = q.recover_interrupted()
     if n:
         print(f"{n} job(s) interrompido(s) voltaram para a fila", flush=True)

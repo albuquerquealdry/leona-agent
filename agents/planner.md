@@ -4,6 +4,7 @@ model: gemini-flash
 max_tokens: 3000
 temperature: 0.2
 budget_usd: 0.03
+daily_budget_usd: 0.25
 ---
 Você é o Planner. Recebe uma tarefa de desenvolvimento e a árvore de arquivos do projeto.
 

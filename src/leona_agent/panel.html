@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leona Agent · Painel</title>
+<style>
+:root{--bg:#f6f7f9;--surface:#fff;--fg:#14191f;--muted:#5a6572;--line:#d9dee5;--accent:#0b6e6e;--accent-soft:#dff1ef;--warn:#a35a00;--warn-soft:#fbeedb;--bad:#b3261e;--bad-soft:#fbe4e2;--good:#1b7a3d;--good-soft:#dff3e6;--mono:ui-monospace,"JetBrains Mono",Menlo,monospace;--sans:Inter,system-ui,-apple-system,sans-serif}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1317;--surface:#161d23;--fg:#e8edf1;--muted:#8f9ba7;--line:#26303a;--accent:#4fd1c5;--accent-soft:#123432;--warn:#f0b35a;--warn-soft:#3a2c14;--bad:#ff8a80;--bad-soft:#3b1b19;--good:#6fd196;--good-soft:#14301f;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 var(--sans)}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;padding:14px 24px;border-bottom:1px solid var(--line);background:var(--surface);position:sticky;top:0;z-index:5}
+h1{font-size:1.05rem;margin:0;font-weight:700}h2{font-size:1rem;margin:0 0 10px}
+nav{display:flex;gap:4px;flex-wrap:wrap}nav button{border:0;background:none;color:var(--muted);padding:6px 12px;border-radius:6px;font:inherit;cursor:pointer}
+nav button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+main{max-width:1040px;margin:0 auto;padding:24px;display:flex;flex-direction:column;gap:20px}
+.banner{background:var(--warn-soft);color:var(--warn);padding:8px 24px;font-size:.88rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.kpi{font-size:1.7rem;font-weight:700;font-variant-numeric:tabular-nums}.muted{color:var(--muted);font-size:.86rem}
+.mono{font-family:var(--mono);font-size:.85em}
+button.btn{font:inherit;border:1px solid var(--accent);background:var(--accent);color:var(--bg);padding:6px 14px;border-radius:6px;cursor:pointer}
+button.btn.ghost{background:none;color:var(--fg);border-color:var(--line)}button.btn.bad{background:none;color:var(--bad);border-color:var(--bad)}
+button.btn:disabled{opacity:.5;cursor:wait}
+input,select,textarea{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;width:100%}
+textarea{font-family:var(--mono);font-size:.85rem;line-height:1.45;resize:vertical}
+label{display:flex;flex-direction:column;gap:4px;font-size:.82rem;color:var(--muted)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>*{flex:1;min-width:140px}.row>.fit{flex:none;min-width:0}
+.pill{display:inline-block;padding:1px 9px;border-radius:99px;font-size:.76rem;font-weight:600;background:var(--line);color:var(--muted)}
+.pill.awaiting_approval{background:var(--warn-soft);color:var(--warn)}.pill.running{background:var(--accent-soft);color:var(--accent)}
+.pill.pr_open{background:var(--good-soft);color:var(--good)}.pill.failed{background:var(--bad-soft);color:var(--bad)}.pill.ok{background:var(--good-soft);color:var(--good)}
+.job{display:grid;grid-template-columns:auto 1fr auto;gap:6px 14px;align-items:start}.job .t{overflow-wrap:anywhere}.job .act{display:flex;gap:6px}
+.bar{display:grid;grid-template-columns:130px 1fr 92px;gap:10px;align-items:center;margin:5px 0;font-size:.88rem}
+.bar .tr{background:var(--line);border-radius:4px;height:10px;overflow:hidden}.bar .fl{background:var(--accent);height:100%}.bar .fl.hot{background:var(--warn)}.bar .fl.full{background:var(--bad)}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}.bar span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flow{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}.step{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg);min-width:150px}
+.step b{display:block}.step .r{font-size:.78rem;color:var(--muted);font-family:var(--mono)}.arrow{align-self:center;color:var(--muted)}
+.msg{font-size:.88rem;padding:8px 10px;border-radius:6px;white-space:pre-wrap}.msg.ok{background:var(--good-soft);color:var(--good)}.msg.err{background:var(--bad-soft);color:var(--bad)}
+.split{display:grid;gap:16px;grid-template-columns:200px 1fr}@media(max-width:700px){.split{grid-template-columns:1fr}.job{grid-template-columns:1fr}.bar{grid-template-columns:90px 1fr 80px}}
+.list button{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);color:var(--fg);padding:8px 10px;margin-bottom:6px;border-radius:6px;font:inherit;cursor:pointer}
+.list button.on{border-color:var(--accent);background:var(--accent-soft)}
+</style>
+</head>
+<body>
+<header><h1>Leona Agent</h1>
+<nav id="nav"><button data-t="jobs" class="on">Jobs</button><button data-t="cost">Custo</button><button data-t="agents">Agentes</button><button data-t="flow">Fluxo</button></nav>
+<span class="muted" id="stamp"></span></header>
+<div class="banner" id="pending" hidden></div>
+<main id="main"></main>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const usd=n=>"US$ "+Number(n||0).toFixed(Number(n)<0.1?5:3);
+const api=async(p,body)=>{const r=await fetch(p,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.erro||r.status);return j};
+let tab="jobs",agentSel=null;
+document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("on",x===b));render()});
+const bars=(rows,max,fmt)=>rows.length?rows.map(r=>`<div class="bar"><span title="${esc(r.name)}">${esc(r.name)}</span><span class="tr"><span class="fl" style="display:block;width:${max?Math.max(2,r.usd/max*100):0}%"></span></span><span>${usd(r.usd)}</span></div>`).join(""):'<p class="muted">sem dados</p>';
+async function pending(){try{const g=await api("/api/git");const b=$("#pending");b.hidden=!g.length;b.textContent=g.length?"Alterações em agents/ ou flows/ ainda não commitadas: "+g.join(", ")+" (peça o commit ao Claude ou faça git commit && git push).":""}catch(e){}}
+async function render(){const m=$("#main");$("#stamp").textContent=new Date().toLocaleTimeString("pt-BR");pending();
+try{if(tab==="jobs")await jobs(m);if(tab==="cost")await cost(m);if(tab==="agents")await agents(m);if(tab==="flow")await flow(m)}catch(e){m.innerHTML=`<div class="msg err">${esc(e.message)}</div>`}}
+async function jobs(m){const js=await api("/api/jobs");
+m.innerHTML=`<div class="card"><h2>Nova tarefa</h2><div class="row"><label style="flex:3">Tarefa<textarea id="task" rows="3" placeholder="Ex: implemente slugify(texto) em textutils.py e crie os testes"></textarea></label><label>Pasta do projeto<input id="wd" value="examples/textutils"></label><button class="btn fit" id="add">Pôr na fila</button></div><div id="addmsg"></div></div>
+<div class="card"><h2>Jobs</h2>${js.length?js.map(j=>`<div class="job" style="padding:10px 0;border-top:1px solid var(--line)"><span class="mono">#${j.id}</span><div class="t"><span class="pill ${j.status}">${j.status}</span> <span class="muted">${esc(j.source)} · ${usd(j.cost_usd)}</span><div>${esc(j.task.split("\n")[0])}</div>
+${j.files.length?`<div class="muted mono">${j.files.map(esc).join(" · ")}</div>`:""}${j.tests_ok!==null?`<span class="pill ${j.tests_ok?"ok":"failed"}">testes ${j.tests_ok?"ok":"falhando"}</span> <span class="pill ${j.review_ok?"ok":"failed"}">reviewer ${j.review_ok?"aprovou":"não aprovou"}</span>`:""}
+${j.error?`<div class="muted">${esc(j.error)}</div>`:""}${j.pr_url?`<div><a href="${esc(j.pr_url)}" target="_blank" rel="noopener">abrir PR / comparação</a></div>`:""}</div>
+<div class="act">${j.status==="awaiting_approval"?`<button class="btn" data-a="approve" data-id="${j.id}">Aprovar</button>`:""}${["awaiting_approval","failed"].includes(j.status)?`<button class="btn bad" data-a="reject" data-id="${j.id}">Descartar</button>`:""}</div></div>`).join(""):'<p class="muted">Nenhum job ainda.</p>'}</div>`;
+$("#add").onclick=async e=>{e.target.disabled=true;try{const r=await api("/api/jobs",{task:$("#task").value,workdir:$("#wd").value});$("#addmsg").innerHTML=`<div class="msg ok">job #${r.id} na fila. O worker (leona serve) pega em até 30s.</div>`;setTimeout(render,1200)}catch(x){$("#addmsg").innerHTML=`<div class="msg err">${esc(x.message)}</div>`}e.target.disabled=false};
+m.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{if(b.dataset.a==="approve"&&!confirm("Enviar a branch ao GitHub e abrir o PR?"))return;b.disabled=true;try{await api(`/api/jobs/${b.dataset.id}/${b.dataset.a}`,{});render()}catch(x){alert(x.message);b.disabled=false}})}
+async function cost(m){const c=await api("/api/cost");const mx=a=>Math.max(0,...a.map(x=>x.usd));
+m.innerHTML=`<div class="grid"><div class="card"><div class="muted">Gasto total</div><div class="kpi">${usd(c.total)}</div></div><div class="card"><div class="muted">Chamadas ao gateway</div><div class="kpi">${c.calls}</div></div><div class="card"><div class="muted">Custo médio por chamada</div><div class="kpi">${usd(c.calls?c.total/c.calls:0)}</div></div></div>
+<div class="card"><h2>Budget diário por agente</h2>${c.budgets.map(b=>{const p=b.max?b.spend/b.max*100:0;return `<div class="bar"><span>${esc(b.agent)}</span><span class="tr"><span class="fl ${p>=100?"full":p>=70?"hot":""}" style="display:block;width:${Math.min(100,Math.max(1,p))}%"></span></span><span>${usd(b.spend)} / ${b.max}</span></div>`}).join("")||'<p class="muted">rode leona keys sync</p>'}</div>
+<div class="grid"><div class="card"><h2>Por agente</h2>${bars(c.by_agent,mx(c.by_agent))}</div><div class="card"><h2>Por modelo</h2>${bars(c.by_model,mx(c.by_model))}</div><div class="card"><h2>Por provider</h2>${bars(c.by_provider,mx(c.by_provider))}</div></div>
+<div class="grid"><div class="card"><h2>Por dia</h2>${bars(c.by_day,mx(c.by_day))}</div><div class="card"><h2>Rodadas mais caras</h2>${bars(c.by_run,mx(c.by_run))}</div></div>`}
+async function agents(m){const [as,ms]=await Promise.all([api("/api/agents"),api("/api/models")]);agentSel=agentSel||as[0].name;const a=as.find(x=>x.name===agentSel)||as[0];
+m.innerHTML=`<div class="split"><div class="list">${as.map(x=>`<button data-n="${esc(x.name)}" class="${x.name===a.name?"on":""}">${esc(x.name)}<div class="muted">${esc(x.model)}</div></button>`).join("")}</div>
+<div class="card"><h2>${esc(a.name)}</h2><div class="row"><label>Modelo<select id="f-model">${ms.map(x=>`<option ${x===a.model?"selected":""}>${esc(x)}</option>`).join("")}</select></label><label>Temperatura<input id="f-temp" type="number" step="0.05" value="${a.temperature}"></label><label>Máx. tokens<input id="f-tok" type="number" value="${a.max_tokens}"></label></div>
+<div class="row" style="margin-top:10px"><label>Teto por rodada (US$)<input id="f-b" type="number" step="0.01" value="${a.budget_usd}"></label><label>Teto por dia (US$, cortado pelo gateway)<input id="f-d" type="number" step="0.01" value="${a.daily_budget_usd}"></label></div>
+<label style="margin-top:10px">Prompt de sistema<textarea id="f-sys" rows="14">${esc(a.system)}</textarea></label><div class="row" style="margin-top:10px"><button class="btn fit" id="save">Salvar</button></div><div id="agmsg" style="margin-top:8px"></div></div></div>`;
+m.querySelectorAll(".list button").forEach(b=>b.onclick=()=>{agentSel=b.dataset.n;render()});
+$("#save").onclick=async()=>{try{const r=await api("/api/agents/"+a.name,{model:$("#f-model").value,temperature:$("#f-temp").value,max_tokens:$("#f-tok").value,budget_usd:$("#f-b").value,daily_budget_usd:$("#f-d").value,system:$("#f-sys").value});$("#agmsg").innerHTML=`<div class="msg ok">salvo em agents/${esc(a.name)}.md${r.aviso?"\n"+esc(r.aviso):""}</div>`;pending()}catch(x){$("#agmsg").innerHTML=`<div class="msg err">${esc(x.message)}</div>`}}}
+async function flow(m){const f=await api("/api/flow");const st=f.steps.steps,names=Object.keys(st);
+const routes=s=>Object.entries(s).filter(([k])=>!["type","agent"].includes(k)).map(([k,v])=>`${k} → ${v}`).join("<br>");
+m.innerHTML=`<div class="card"><h2>Fluxo "${esc(f.steps.name)}" · limites: ${f.steps.limits.max_iterations} iterações, US$ ${f.steps.limits.max_cost_usd}</h2><div class="flow">${names.map((n,i)=>`${i?'<span class="arrow">→</span>':""}<div class="step"><b>${esc(n)}</b><span class="muted">${esc(st[n].type)}${st[n].agent?" · "+esc(st[n].agent):""}</span><div class="r">${routes(st[n])}</div></div>`).join("")}</div></div>
+<div class="card"><h2>flows/dev.yaml</h2><textarea id="raw" rows="26">${esc(f.raw)}</textarea><div class="row" style="margin-top:10px"><button class="btn fit" id="saveflow">Validar e salvar</button></div><div id="fmsg" style="margin-top:8px"></div></div>`;
+$("#saveflow").onclick=async()=>{try{await api("/api/flow",{raw:$("#raw").value});$("#fmsg").innerHTML='<div class="msg ok">fluxo válido e salvo. A próxima rodada já usa.</div>';pending()}catch(x){$("#fmsg").innerHTML=`<div class="msg err">${esc(x.message)}</div>`}}}
+render();setInterval(()=>{if(["jobs","cost"].includes(tab)&&!document.activeElement.matches("textarea,input,select"))render()},15000);
+</script>
+</body>
+</html>

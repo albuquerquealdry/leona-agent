@@ -4,6 +4,7 @@ model: gemini-flash
 max_tokens: 4000
 temperature: 0.1
 budget_usd: 0.05
+daily_budget_usd: 0.25
 ---
 Você é o Reviewer. Recebe a tarefa, o plano, o diff do worktree e o resultado dos testes (já passando).
 

@@ -120,8 +120,8 @@ def main() -> None:
     d = sub.add_parser("dev", help="Planner, Coder, Tester e Reviewer num worktree git")
     d.add_argument("task")
     d.add_argument("--workdir", default=".", help="pasta do projeto dentro do repo (onde rodam os testes)")
-    d.add_argument("--max-iter", type=int, default=4)
-    d.add_argument("--max-cost", type=float, default=0.30)
+    d.add_argument("--max-iter", type=int, default=None, help="padrão: limite do fluxo")
+    d.add_argument("--max-cost", type=float, default=None, help="padrão: limite do fluxo")
     a = sub.add_parser("add", help="põe uma tarefa na fila")
     a.add_argument("task")
     a.add_argument("--workdir", default=".")
@@ -133,7 +133,28 @@ def main() -> None:
     w.add_argument("--once", action="store_true", help="processa a fila uma vez e sai")
     sub.add_parser("approve", help="aprova: envia a branch e abre o PR").add_argument("job_id", type=int)
     sub.add_parser("reject", help="descarta o job, o worktree e a branch").add_argument("job_id", type=int)
+    pn = sub.add_parser("panel", help="painel local: jobs, custo, agentes e fluxo")
+    pn.add_argument("--port", type=int, default=8088)
+    k = sub.add_parser("keys", help="chaves virtuais por agente (budget diário no gateway)")
+    k.add_argument("action", choices=["sync"])
+    f = sub.add_parser("flow", help="valida um fluxo em flows/")
+    f.add_argument("action", choices=["check"])
+    f.add_argument("name", nargs="?", default="dev")
     args = p.parse_args()
+    if args.cmd == "panel":
+        from .panel import serve_panel
+        serve_panel(args.port)
+        sys.exit(0)
+    if args.cmd == "keys":
+        from .keys import sync_all
+        for name, what in sync_all().items():
+            print(f"  {name:<14} {what}")
+        sys.exit(0)
+    if args.cmd == "flow":
+        from .flow import load_flow
+        fl = load_flow(args.name)
+        print(f"fluxo '{fl.name}' ok: {' -> '.join(fl.steps)} | limites {fl.max_iterations} iterações, US$ {fl.max_cost_usd}")
+        sys.exit(0)
     if args.cmd == "add":
         print(f"job {Queue().add(args.task, args.workdir)} na fila")
         sys.exit(0)
