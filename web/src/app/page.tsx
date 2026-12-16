@@ -73,7 +73,12 @@ function ReplyBox({ job, agents, onDone }: { job: Job; agents: Record<string, Ag
 
 function JobRow({ job, agents, onChange }: { job: Job; agents: Record<string, Agent>; onChange: () => void }) {
   const [open, setOpen] = useState(false), [chat, setChat] = useState<ChatMsg[] | null>(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
-  const load = async () => { if (chat === null && job.run_id) setChat(await api<ChatMsg[]>(`/api/jobs/${job.id}/chat`).catch(() => [])); };
+  const load = async (force = false) => { if ((force || chat === null) && job.run_id) setChat(await api<ChatMsg[]>(`/api/jobs/${job.id}/chat`).catch(() => [])); };
+  useEffect(() => {   // enquanto o job trabalha e a conversa está aberta, ela se atualiza a cada passo
+    if (!open || job.status !== "running") return;
+    const t = setInterval(() => load(true), 6000);
+    return () => clearInterval(t);
+  }, [open, job.status, job.run_id]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = async () => { const next = !open; setOpen(next); if (next) await load(); };
   useEffect(() => { // link direto: /#open=1
     if (new URLSearchParams(location.hash.slice(1)).get("open") === String(job.id)) { setOpen(true); load(); }
@@ -91,7 +96,7 @@ function JobRow({ job, agents, onChange }: { job: Job; agents: Record<string, Ag
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}><StatusTag status={job.status} /><span className="mono faint">#{job.id} · {job.flow}</span></div>
         <div>
           <div className="jobtitle">{job.task.split("\n")[0]}</div>
-          <div className="jobmeta">{job.project && <span className="tag mono">{job.project}</span>}<span>{job.source}</span><span>{usd(job.cost_usd)}</span>{job.files.length > 0 && <span>{job.files.length} arquivo(s)</span>}</div>
+          <div className="jobmeta">{job.status === "running" && <span className="tag"><span className="dot spin" />{job.progress || "trabalhando"}</span>}{job.project && <span className="tag mono">{job.project}</span>}<span>{job.source}</span><span>{usd(job.cost_usd)}</span>{job.files.length > 0 && <span>{job.files.length} arquivo(s)</span>}</div>
         </div>
         <div className="crew">{job.status === "running"
           ? <AgentCat agents={agents} name="dev-coder" mood="talk" size={48} alive />

@@ -141,3 +141,13 @@ def test_venv_quebrado_de_tentativa_anterior_e_refeito(ws, monkeypatch, tmp_path
 
     monkeypatch.setattr(W.subprocess, "run", fake_run)
     assert ws._test_python(ws._safe("proj")).endswith("python") and criados == [1]
+
+
+def test_diff_mostra_o_trabalho_todo_mesmo_depois_de_um_commit(ws):
+    """Bug do job 9: depois do commit da 1ª rodada, `git diff HEAD` ficava vazio e o reviewer reprovava sem ver nada."""
+    ws.call("write_file", {"path": "proj/feito.py", "content": "ok = 1\n"})
+    ws.commit("1ª rodada")
+    assert "proj/feito.py" in ws.diff(), "trabalho já commitado precisa continuar no diff"
+    ws.call("write_file", {"path": "proj/novo.py", "content": "x = 2\n"})
+    d = ws.diff()
+    assert "proj/feito.py" in d and "proj/novo.py" in d

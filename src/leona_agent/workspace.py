@@ -40,10 +40,20 @@ class Workspace:
         self._git(self.root, "commit", "-m", message)
         return self._git(self.root, "rev-parse", "--short", "HEAD").strip()
 
+    def _base(self) -> str:
+        """Onde o trabalho deste job começou: o ponto em que a branch saiu da main. Assim o diff mostra TUDO que o job fez,
+        mesmo depois de commits intermediários (senão uma rodada de ajuste sem mudança nova parece 'diff vazio')."""
+        for main in ("main", "master"):
+            try:
+                return self._git(self.root, "merge-base", "HEAD", main).strip()
+            except RuntimeError:
+                continue
+        return "HEAD"
+
     def diff(self) -> str:
-        """Tudo que mudou em relação ao commit de partida (inclui arquivos novos)."""
+        """Tudo que o job mudou em relação à base (inclui commits anteriores e arquivos novos)."""
         self._git(self.root, "add", "-N", ".")
-        return self._git(self.root, "diff", "HEAD")
+        return self._git(self.root, "diff", self._base())
 
     # --- ferramentas do modelo ---
     def _safe(self, rel: str) -> Path:

@@ -72,7 +72,7 @@ def process_one(q: Queue, runner=run_dev, max_iter: int | None = None, max_cost:
             q.update(job["id"], status="awaiting_approval", **fields)
             notify("leona: aguardando sua aprovação", f"#{job['id']} pronto (US$ {res['cost_usd']:.3f}). leona approve {job['id']}")
     else:
-        why = "testes falhando" if not res["tests_ok"] else ("sandbox não subiu" if project and not res.get("sandbox_url") else "Reviewer não aprovou")
+        why = "testes falhando" if not res["tests_ok"] else ("O gatinho travou: o código não mudou entre duas tentativas e o reviewer reprovou de novo. Responda com mais detalhe do que falta (ou peça outra abordagem)." if res.get("stagnated") else ("sandbox não subiu" if project and not res.get("sandbox_url") else "Reviewer não aprovou"))
         q.update(job["id"], status="failed", error=why, **fields)
         notify("leona: job não concluiu", f"#{job['id']}: {why}")
     return True

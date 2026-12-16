@@ -131,6 +131,16 @@ def git_pending() -> list[str]:
     return [l[3:] for l in out.splitlines()]
 
 
+def _progress(run_id: str | None) -> str:
+    """Em que passo o job está agora, lendo o histórico que o runner grava a cada passo."""
+    path = RUNS_DIR / (run_id or "-") / "transcript.json"
+    try:
+        last = json.loads(path.read_text())[-1]
+        return f"passo {last['step']} · {last['agent']}"
+    except Exception:  # noqa: BLE001 - ainda não começou
+        return "começando"
+
+
 def job_rows() -> list[dict]:
     rows = []
     for r in Queue().list():
@@ -140,6 +150,7 @@ def job_rows() -> list[dict]:
         d["agents"] = list(s["cost_by_agent"]) if s else []
         d["sandbox_url"] = (s or {}).get("sandbox_url", "")
         d["suggestions"] = (s or {}).get("suggestions")
+        d["progress"] = _progress(d["run_id"]) if d.get("status") == "running" else ""
         d["plan"] = (s or {}).get("plan", "") if d.get("status") == "awaiting_gate" else ""
         d["tests_ok"] = s["tests_ok"] if s else None
         d["review_ok"] = s["reviewer_approved"] if s else None

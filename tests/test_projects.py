@@ -87,3 +87,29 @@ def test_entrega_recusa_main_suja(tmp_path):
     with pytest.raises(RuntimeError) as e:
         P.deliver(p, s)
     assert "não commitadas" in str(e.value)
+
+
+def test_entrega_com_conflito_aborta_e_deixa_a_main_intacta(tmp_path):
+    """Dois jobs do mesmo projeto mexem na mesma linha: o segundo não pode deixar a main no meio de um merge."""
+    p = P.create_project("conf")
+    repo = tmp_path / "home" / "conf"
+    env = {**__import__("os").environ, **P.GIT_ID}
+    (repo / "app.py").write_text("x = 0\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, env=env); subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, check=True, env=env)
+
+    def job(run, conteudo):
+        wt = tmp_path / f"wt-{run}"
+        subprocess.run(["git", "worktree", "add", "-q", "-b", f"leona/{run}", str(wt), "HEAD"], cwd=repo, check=True)
+        (wt / "app.py").write_text(conteudo)
+        subprocess.run(["git", "commit", "-qam", run], cwd=wt, check=True, env=env)
+        return {"run_id": run, "branch": f"leona/{run}", "worktree": str(wt)}
+
+    a, b = job("a", "x = 1\n"), job("b", "x = 2\n")
+    P.deliver(p, a)
+    antes = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout
+    with pytest.raises(RuntimeError) as e:
+        P.deliver(p, b)
+    assert "conflita" in str(e.value) and "intacta" in str(e.value)
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True).stdout.strip() == "", "não pode sobrar merge pela metade"
+    assert subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout == antes
+    assert (repo / "app.py").read_text() == "x = 1\n"

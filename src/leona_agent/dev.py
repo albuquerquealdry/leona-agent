@@ -3,6 +3,7 @@
 Tipos: plan, code, tests (pytest de verdade, sem modelo), review e o genérico `agent`.
 Travas: iterações do `code`, custo da rodada e total de passos, para nenhum laço rodar para sempre.
 """
+import hashlib
 import operator
 from typing import Annotated, TypedDict
 
@@ -64,6 +65,16 @@ def _tools_for(agent, default_all: bool):
     return [t for t in TOOLS if t["function"]["name"] in names], names
 
 
+def review_msg(state) -> str:
+    """Devolutiva que o coder recebe: parecer do reviewer, ou o pedido de ajuste do próprio dono."""
+    if not state.get("review") or state.get("approved"):
+        return ""
+    rv = state["review"]
+    if rv.startswith("Pedido do dono"):
+        return f"\n\nO DONO pediu este ajuste (atenda e mantenha o que já estava certo):\n{rv}"
+    return f"\n\nO Reviewer REPROVOU. Parecer:\n{rv}"
+
+
 def sandbox_msg(state) -> str:
     if state.get("sandbox_log") and not state.get("sandbox_ok", True):
         return f"\n\nO SANDBOX (Docker) falhou na última tentativa. Log:\n{state['sandbox_log']}"
@@ -116,9 +127,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
             msg = f"Tarefa:\n{state['task']}\n\nPlano:\n{state['plan']}\n\nPasta do projeto: {ws.workdir}"
             if not state["tests_ok"] and state["test_output"]:
                 msg += f"\n\nOs testes FALHARAM na última tentativa. Saída:\n{state['test_output']}"
-            if state["review"] and not state["approved"]:
-                msg += f"\n\nO Reviewer REPROVOU. Parecer:\n{state['review']}"
-            msg += sandbox_msg(state)
+            msg += review_msg(state) + sandbox_msg(state)
             tools, allowed = _tools_for(agent, default_all=True)
             reply = ask_tools(agent, msg, run_id=state["run_id"], step=it, tools=tools,
                               call_tool=lambda n, a: ws.call(n, a) if n in allowed else f"ERRO: ferramenta {n} não permitida",
@@ -138,10 +147,18 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
     def make_review(name, st):
         def node(state):
             agent = load_agent(st["agent"])
+            diff = ws.diff()
             msg = (f"Tarefa:\n{state['task']}\n\nPlano:\n{state['plan']}\n\n"
-                   f"Resultado dos testes (passando):\n{state['test_output']}\n\nDiff:\n```diff\n{ws.diff()}\n```")
+                   f"Resultado dos testes (passando):\n{state['test_output']}\n\nDiff COMPLETO do trabalho (tudo que este job mudou):\n```diff\n{diff}\n```")
+            pedido = (state.get("notes") or {}).get("pedido_do_dono")
+            if pedido:
+                msg += f"\n\nNesta rodada o dono pediu este ajuste. Confira se foi atendido, considerando também o que já estava feito e aprovado:\n{pedido}"
             reply = ask(agent, msg, run_id=state["run_id"], step=state["iteration"], spent_by_agent=spent(state, agent))
-            return {"review": reply.text, "approved": _verdict(reply.text), **_record(state, agent.name, reply, state["iteration"])}
+            approved = _verdict(reply.text)
+            h = hashlib.sha1(diff.encode()).hexdigest()
+            stuck = (not approved) and (state.get("notes") or {}).get("diff_hash") == h   # reprovou de novo e o código não mudou
+            return {"review": reply.text, "approved": approved, "notes": {"diff_hash": h, "estagnado": "1" if stuck else ""},
+                    **_record(state, agent.name, reply, state["iteration"])}
         return node
 
     def make_agent(name, st):
@@ -187,9 +204,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
             msg = f"Tarefa:\n{state['task']}\n\nPlano:\n{state['plan']}\n\nPasta do projeto: {ws.workdir}"
             if not state["tests_ok"] and state["test_output"]:
                 msg += f"\n\nOs testes FALHARAM na última tentativa. Saída:\n{state['test_output']}"
-            if state["review"] and not state["approved"]:
-                msg += f"\n\nO Reviewer REPROVOU. Parecer:\n{state['review']}"
-            msg += sandbox_msg(state)
+            msg += review_msg(state) + sandbox_msg(state)
             before = spend_of(agent.name)
             try:
                 spec = harness_mod.resolve(st["harness"], agent, msg)
@@ -240,6 +255,6 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None, *, start: str | Non
                                     {t: t for t in {ok, bad, END}})
         else:  # review ou agent com verdict
             ok, bad = tgt(st["on_approve"]), tgt(st["on_reject"])
-            g.add_conditional_edges(name, lambda s, ok=ok, bad=bad: ok if s["approved"] else (bad if can_continue(s) else END),
+            g.add_conditional_edges(name, lambda s, ok=ok, bad=bad: ok if s["approved"] else (bad if can_continue(s) and not (s.get("notes") or {}).get("estagnado") else END),
                                     {t: t for t in {ok, bad, END}})
     return g.compile()

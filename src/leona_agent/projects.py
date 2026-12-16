@@ -165,7 +165,13 @@ def deliver(p: Project, summary: dict) -> str:
         raise RuntimeError(f"a main de {p.name} tem alterações não commitadas; commite ou descarte antes de entregar")
     if _git(repo, "rev-parse", "--abbrev-ref", "HEAD") != "main":
         raise RuntimeError(f"o repositório de {p.name} não está na branch main")
-    _git(repo, "merge", "--no-ff", "-m", f"leona {summary['run_id']}: entrega", branch)
+    try:
+        _git(repo, "merge", "--no-ff", "-m", f"leona {summary['run_id']}: entrega", branch)
+    except RuntimeError as e:   # conflito: desfaz o merge pela metade e deixa a main exatamente como estava
+        subprocess.run(["git", "merge", "--abort"], cwd=repo, capture_output=True, env={**os.environ, **GIT_ID})
+        raise RuntimeError(
+            f"A entrega conflita com a main de {p.name}: outro trabalho já entregue mexeu nas mesmas linhas. A main ficou intacta. "
+            "Descarte este job e peça de novo (botão de resposta) para o gatinho refazer em cima da main atual.") from e
     sha = _git(repo, "rev-parse", "--short", "HEAD")
     subprocess.run(["git", "worktree", "remove", "--force", summary["worktree"]], cwd=repo, capture_output=True)
     subprocess.run(["git", "branch", "-d", branch], cwd=repo, capture_output=True)

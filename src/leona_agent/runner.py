@@ -33,6 +33,7 @@ def apply_resume_mode(state: dict, resume: dict, flow, max_cost: float | None) -
         return state, flow.start
     if mode == "revise":
         after_plan = next((st["next"] for st in flow.steps.values() if st["type"] == "plan" and st.get("next") not in (None, "end")), flow.start)
+        state["notes"] = {**(state.get("notes") or {}), "pedido_do_dono": fb, "estagnado": "", "diff_hash": ""}
         state.update(review=f"Pedido do dono depois de ver o resultado: {fb}", approved=False, tests_ok=False, test_output="", sandbox_ok=True,
                      sandbox_log="", iteration=0, steps=0, paused_at="", max_cost_usd=state["cost_usd"] + (max_cost or flow.max_cost_usd))
         return state, after_plan
@@ -76,13 +77,15 @@ def run_dev(task: str, workdir: str = ".", max_iter: int | None = None, max_cost
         if len(final["transcript"]) > seen:
             t = final["transcript"][-1]
             seen = len(final["transcript"])
+            (out / "transcript.json").write_text(json.dumps(final["transcript"], ensure_ascii=False, indent=2))   # progresso ao vivo no painel
             extra = f"  {t['text'][:70]!r}" if t["agent"] in ("tester", "sandbox") else ""
             echo(f"[{t['step']}] {t['agent']:<12} {t['tokens_in']}→{t['tokens_out']} tokens  US$ {t['cost_usd']:.6f}{extra}")
 
     (out / "transcript.json").write_text(json.dumps(final["transcript"], ensure_ascii=False, indent=2))
     base = {"run_id": run_id, "branch": ws.branch, "worktree": str(ws.root), "flow": flow.name, "project": project.name if project else None,
             "iterations": final["iteration"], "cost_usd": final["cost_usd"], "cost_by_agent": final["cost_by_agent"], "plan": final["plan"],
-            "trace": f"{LANGFUSE_URL} (sessão {run_id})", "sandbox_url": final.get("sandbox_url", "")}
+            "trace": f"{LANGFUSE_URL} (sessão {run_id})", "sandbox_url": final.get("sandbox_url", ""),
+            "stagnated": bool((final.get("notes") or {}).get("estagnado"))}
     paused = final.get("paused_at")
     if paused:
         (out / "state.json").write_text(json.dumps(final, ensure_ascii=False, default=str))

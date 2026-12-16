@@ -1,4 +1,6 @@
 """Pontos de aprovação (pausar e retomar) e passo sandbox, com modelos e Docker falsos."""
+import json
+
 from leona_agent import dev
 from leona_agent.flow import parse_flow
 from leona_agent.llm import Reply
@@ -74,3 +76,54 @@ def test_sandbox_sem_ambiente_falha_com_mensagem_clara(monkeypatch):
 
 def test_sem_gates_nada_e_pausado():
     assert dev.gate_steps(FLOW, {}) == {} and dev.gate_steps(FLOW, {"deliver": True}) == {}
+
+
+# ---- reviewer vê o pedido do dono e o fluxo para quando nada muda ----
+REV = parse_flow("""start: c
+steps:
+  c: {type: code, agent: dev-coder, next: t}
+  t: {type: tests, on_pass: r, on_fail: c}
+  r: {type: review, agent: dev-reviewer, on_approve: end, on_reject: c}
+""")
+
+
+def test_reviewer_recebe_o_pedido_do_dono_e_o_coder_sabe_que_foi_o_dono(monkeypatch):
+    vistos = {"review": [], "coder": []}
+    monkeypatch.setattr(dev, "ask", lambda a, m, **k: (vistos["review"].append(m), Reply("VEREDITO: APROVADO", 0.0, 1, 1))[1])
+    monkeypatch.setattr(dev, "ask_tools", lambda a, m, **k: (vistos["coder"].append(m), Reply("feito", 0.0, 1, 1))[1])
+    st = state(plan="p", review="Pedido do dono depois de ver o resultado: troque as cores", notes={"pedido_do_dono": "troque as cores"})
+    dev.build_dev_graph(Ws(), REV).invoke(st)
+    assert "O DONO pediu este ajuste" in vistos["coder"][0] and "REPROVOU" not in vistos["coder"][0]
+    assert "dono pediu este ajuste" in vistos["review"][0] and "troque as cores" in vistos["review"][0] and "Diff COMPLETO" in vistos["review"][0]
+
+
+def test_reprovar_duas_vezes_sem_o_codigo_mudar_para_na_hora(monkeypatch):
+    """Antes: 5 voltas e US$ 0,07 reprovando por 'diff vazio'. Agora para na 2ª reprovação igual."""
+    reviews, coders = [], []
+    monkeypatch.setattr(dev, "ask", lambda a, m, **k: (reviews.append(1), Reply("VEREDITO: REPROVADO\n- diff vazio", 0.01, 1, 1))[1])
+    monkeypatch.setattr(dev, "ask_tools", lambda a, m, **k: (coders.append(1), Reply("feito", 0.01, 1, 1))[1])
+    r = dev.build_dev_graph(Ws(), REV).invoke(state(plan="p", max_iterations=5))
+    assert r["notes"]["estagnado"] == "1" and not r["approved"]
+    assert len(reviews) == 2 and len(coders) == 2, "parou cedo em vez de gastar as 5 voltas"
+
+
+def test_reprovacao_com_codigo_diferente_a_cada_volta_continua_normalmente(monkeypatch):
+    diffs = iter(["d1", "d2", "d3", "d4", "d5"])
+
+    class W(Ws):
+        def diff(self): return next(diffs)
+
+    respostas = iter(["VEREDITO: REPROVADO", "VEREDITO: REPROVADO", "VEREDITO: APROVADO"])
+    monkeypatch.setattr(dev, "ask", lambda a, m, **k: Reply(next(respostas), 0.0, 1, 1))
+    monkeypatch.setattr(dev, "ask_tools", lambda a, m, **k: Reply("feito", 0.0, 1, 1))
+    r = dev.build_dev_graph(W(), REV).invoke(state(plan="p"))
+    assert r["approved"] and r["iteration"] == 3
+
+
+def test_progresso_ao_vivo_le_o_ultimo_passo(tmp_path, monkeypatch):
+    from leona_agent import panel
+    monkeypatch.setattr(panel, "RUNS_DIR", tmp_path)
+    assert panel._progress("nao-existe") == "começando"
+    (tmp_path / "r1").mkdir()
+    (tmp_path / "r1" / "transcript.json").write_text(json.dumps([{"step": 1, "agent": "dev-coder"}, {"step": 2, "agent": "sandbox"}]))
+    assert panel._progress("r1") == "passo 2 · sandbox"
