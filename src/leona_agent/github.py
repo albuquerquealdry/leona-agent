@@ -4,6 +4,9 @@ import re
 import shutil
 import subprocess
 
+import requests
+
+from . import connections
 from .config import ROOT
 
 
@@ -50,15 +53,48 @@ def pr_body(job, summary: dict) -> str:
             f"_Gerado pelo leona-agent, sessão `{summary['run_id']}`._{closes}")
 
 
-def publish(job, summary: dict) -> str:
-    """Envia a branch (SSH) e abre o PR. Sem `gh`, devolve o link de comparação do GitHub."""
+def _token() -> str | None:
+    name = connections.first_of_type("github")
+    return connections.secret_of(name) if name else None
+
+
+def _api(method: str, path: str, token: str, **kw) -> requests.Response:
+    return requests.request(method, f"https://api.github.com{path}", timeout=20, headers={
+        "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "leona-agent"}, **kw)
+
+
+def can_intake() -> bool:
+    return _token() is not None or has_gh()
+
+
+def fetch_issues_api(token: str, label: str = "leona") -> list[dict]:
+    """Issues abertas com o label, criadas SÓ pelo dono do repositório (issue de terceiros nunca vira tarefa)."""
+    slug = repo_slug()
+    r = _api("GET", f"/repos/{slug}/issues", token, params={"labels": label, "creator": slug.split("/")[0], "state": "open", "per_page": 20})
+    r.raise_for_status()
+    return [{"number": i["number"], "title": i["title"], "body": i.get("body") or ""} for i in r.json() if "pull_request" not in i]
+
+
+def publish(job, summary: dict) -> tuple[str, str]:
+    """Envia a branch (SSH) e abre o PR pela API, com a conexão do GitHub. Devolve (url, nota).
+    Sem conexão, ou se a API recusar, devolve o link de comparação do GitHub para abrir o PR com um clique."""
     branch = summary["branch"]
     subprocess.run(["git", "push", "-u", "origin", branch], cwd=ROOT, check=True, capture_output=True, text=True)
     slug = repo_slug()
-    if has_gh():
-        title = job["task"].splitlines()[0][:70]
-        out = subprocess.run(["gh", "pr", "create", "--repo", slug, "--head", branch, "--base", "main",
-                              "--title", f"leona: {title}", "--body", pr_body(job, summary)],
-                             cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
-        return out.splitlines()[-1]
-    return f"https://github.com/{slug}/compare/main...{branch}?expand=1"
+    compare = f"https://github.com/{slug}/compare/main...{branch}?expand=1"
+    token = _token()
+    if not token:
+        return compare, "branch enviada. Sem conexão do GitHub cadastrada, abra o PR por este link:"
+    title = "leona: " + job["task"].splitlines()[0][:70]
+    try:
+        r = _api("POST", f"/repos/{slug}/pulls", token, json={"title": title, "head": branch, "base": "main", "body": pr_body(job, summary)})
+    except requests.RequestException as e:
+        return compare, f"branch enviada, mas o GitHub não respondeu ({type(e).__name__}). Abra o PR por este link:"
+    if r.status_code in (200, 201):
+        return r.json()["html_url"], "PR aberto:"
+    try:
+        why = r.json().get("message", "")
+    except Exception:  # noqa: BLE001
+        why = r.text[:100]
+    hint = " (o token precisa da permissão Pull requests: Read and write)" if r.status_code in (401, 403, 404) else ""
+    return compare, f"branch enviada, mas o GitHub recusou abrir o PR ({r.status_code}: {why}){hint}. Abra por este link:"

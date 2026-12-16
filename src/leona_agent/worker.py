@@ -27,10 +27,12 @@ def explain(e: Exception) -> str:
 
 
 def intake_issues(q: Queue, label: str = "leona") -> int:
-    if not github.has_gh():
+    if not github.can_intake():
         return 0
+    token = github._token()
+    issues = github.fetch_issues_api(token, label) if token else github.fetch_issues(label)
     n = 0
-    for issue in github.fetch_issues(label):
+    for issue in issues:
         task, workdir = github.parse_issue(issue)
         if q.add(task, workdir, source=f"issue#{issue['number']}", ref=f"issue#{issue['number']}"):
             n += 1

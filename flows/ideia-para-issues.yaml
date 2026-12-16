@@ -1,0 +1,14 @@
+# Da ideia às issues: o gatinho escritor propõe as issues e VOCÊ aprova cada uma na caixa de aprovações antes de irem ao GitHub.
+name: ideia-para-issues
+limits:
+  max_iterations: 2
+  max_cost_usd: 0.10
+start: escrever
+steps:
+  escrever:
+    type: agent
+    agent: escritor-de-issues
+    include: []
+    instruction: Transforme o pedido acima em issues no GitHub, seguindo as suas instruções. Lembre que cada criação fica pendente até o dono aprovar.
+    output: issues
+    next: end

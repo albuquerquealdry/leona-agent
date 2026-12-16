@@ -83,3 +83,8 @@ def test(name: str) -> dict:
     if r.status_code != 200:
         return {"ok": False, "detail": f"o GitHub recusou o token ({r.status_code})"}
     return {"ok": True, "detail": f"conectado como {r.json().get('login')}"}
+
+
+def first_of_type(type_: str) -> str | None:
+    """Nome da primeira conexão do tipo (ex: a do GitHub usada pela plataforma para abrir PR e ler issues)."""
+    return next((n for n, c in sorted(_load().items()) if c["type"] == type_), None)

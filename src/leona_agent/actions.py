@@ -20,9 +20,9 @@ def approve(q: Queue, job_id: int) -> dict:
         msg = projects.deliver(projects.load_project(job["project"]), s)
         q.update(job_id, status="delivered")
         return {"ok": True, "msg": msg}
-    url = github.publish(job, s)
+    url, note = github.publish(job, s)
     q.update(job_id, status="pr_open", pr_url=url)
-    return {"ok": True, "url": url, "msg": url}
+    return {"ok": True, "url": url, "msg": f"{note} {url}"}
 
 
 def reject(q: Queue, job_id: int) -> dict:

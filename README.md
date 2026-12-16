@@ -21,6 +21,8 @@ uv run leona keys sync                                       # chaves virtuais c
 uv run leona flow check                                      # valida flows/dev.yaml
 uv run leona project create site-x --desc "..." --level 1 --req "requisito :: aceite"   # projeto com repositório próprio
 uv run leona add --project site-x "tarefa"                   # o worker (leona serve) executa; pausa onde a autonomia pede
+uv run leona add --flow ideia-para-issues "quero um filtro por preço"   # o gatinho propõe issues; você aprova na caixa de aprovações
+uv run leona add --flow issue-para-pr "resolver a issue #12"        # programa, testa; ao aprovar abre o PR (precisa da conexão do GitHub)
 uv run leona reply 7 "agora adicione X"                         # responde ao gatinho (ajusta plano, pede mudança ou continua o projeto)
 uv run leona retry 7                                         # tenta de novo um job que falhou
 uv run leona dev --flow dev-openhands "tarefa" --workdir examples/textutils   # OpenHands escreve o código
