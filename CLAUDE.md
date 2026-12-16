@@ -23,6 +23,10 @@ PT-BR, casual. O dono quer entender cada passo: explicar o conceito antes de exe
 - `docs/` arquitetura e decisões
 - `infra/` docker compose da fase 1 (LiteLLM, Langfuse, Postgres); ver `infra/README.md`
 - `scripts/` `gen-env.sh` (gera `infra/.env`) e `smoke-test.sh`
+- `agents/` um arquivo por agente (frontmatter com modelo, max_tokens, temperatura, budget_usd + prompt de sistema)
+- `src/leona_agent/` loader de agentes, cliente do gateway, grafo LangGraph e CLI (`uv run leona run "tarefa"`)
+- `tests/` testes do grafo sem chamar modelo (`uv run pytest`)
+- `runs/` saída de cada rodada (ignorado pelo git)
 - `ai-get-knowledge/` plataforma IDP + Lab 1 de detecção de anomalias (importado do repo original, tem `CLAUDE.md` próprio)
 
 ## Credenciais

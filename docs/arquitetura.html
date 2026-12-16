@@ -212,10 +212,10 @@ a { color: var(--accent); }
           </ul>
         </div>
       </li>
-      <li class="phase now">
+      <li class="phase">
         <div class="badge">1</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Gateway e rastreio</h3><span class="tag">no ar</span></div>
+          <div class="phase-head"><h3>Gateway e rastreio</h3><span class="tag">concluída</span></div>
           <ul>
             <li>docker compose em <code>infra/</code> com LiteLLM, Langfuse v4 e Postgres, versões fixas.</li>
             <li><code>.env.example</code> e <code>scripts/gen-env.sh</code> para gerar os segredos.</li>
@@ -224,14 +224,14 @@ a { color: var(--accent); }
           <p class="done">Pronto quando: uma chamada a Claude e outra a um segundo provider saem pelo mesmo endpoint e aparecem com custo.</p>
         </div>
       </li>
-      <li class="phase">
+      <li class="phase now">
         <div class="badge">2</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Primeiro grafo de agentes</h3><span class="tag next">próxima</span></div>
+          <div class="phase-head"><h3>Primeiro grafo de agentes</h3><span class="tag">no ar</span></div>
           <ul>
-            <li>Agentes definidos em arquivos (<code>agents/*.md</code>).</li>
-            <li>Grafo LangGraph com Coder e Reviewer conversando até aprovar.</li>
-            <li>Trace completo da conversa no Langfuse, custo por agente.</li>
+            <li>Agentes definidos em arquivos (<code>agents/coder.md</code>, <code>agents/reviewer.md</code>): modelo, prompt e orçamento.</li>
+            <li>Grafo LangGraph com Coder e Reviewer conversando até aprovar, com limite de iterações e teto de custo. Rodar: <code>uv run leona run "tarefa"</code>.</li>
+            <li>Cada rodada vira uma sessão no Langfuse, com cada chamada nomeada (<code>coder#1</code>, <code>reviewer#2</code>). Custo por agente via tags no gateway. Testes do roteamento do grafo em <code>tests/</code>.</li>
           </ul>
           <p class="done">Pronto quando: dou uma tarefa pequena e vejo os dois agentes iterando e o custo da rodada.</p>
         </div>
@@ -239,7 +239,7 @@ a { color: var(--accent); }
       <li class="phase">
         <div class="badge">3</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Agentes de código reais</h3></div>
+          <div class="phase-head"><h3>Agentes de código reais</h3><span class="tag next">próxima</span></div>
           <ul>
             <li>Claude Code e/ou OpenHands headless dentro de um git worktree por tarefa.</li>
             <li>Planner, Coder, Tester e Reviewer no mesmo grafo.</li>
