@@ -19,6 +19,15 @@ model_list:
       model: gemini/gemini-3.8-flash
       api_key: os.environ/GEMINI_API_KEY
 
+# Fallback: se um modelo falhar (503, cota, timeout), o gateway tenta o próximo automaticamente, sem o agente saber.
+# Quando houver um segundo provider, o ideal é cruzar providers (ex: gemini-flash -> claude-haiku).
+router_settings:
+  num_retries: 2
+  timeout: 120
+  fallbacks:
+    - gemini-flash: [gemini-next]
+    - gemini-next: [gemini-flash]
+
 litellm_settings:
   success_callback: ["langfuse_otel"]
   failure_callback: ["langfuse_otel"]

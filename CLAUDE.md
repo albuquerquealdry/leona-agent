@@ -32,6 +32,9 @@ PT-BR, casual. O dono quer entender cada passo: explicar o conceito antes de exe
 - `src/leona_agent/{flow,keys,panel}.py`: motor de fluxo, chaves virtuais por agente (budget diário no gateway) e servidor do painel (`uv run leona panel`, porta 8088, serve a API e o front estático de `web/out`).
 - `web/`: front em Next.js (TypeScript, export estático). `scripts/build-web.sh` gera `web/out`; `npm run dev` em `web/` abre em :3000 repassando `/api` ao painel. Identidade visual: interface clean monocromática estilo Notion, com gatinhos em linha preta fina (`web/src/components/Cat.tsx`). Nada de cores, fitas ou post-its. Formatos, padrões e acessórios válidos ficam em `panel.py` e precisam existir em `Cat.tsx` (há teste).
 - Agente: frontmatter com `role`, `tools` e `cat` (shape, pattern, accessory) além de modelo e orçamentos. Passo genérico de fluxo: `type: agent` (ver docstring de `flow.py`).
+- `harnesses.yaml` + `src/leona_agent/harness.py`: harnesses externos (OpenHands) que o passo `type: harness` pode chamar; só o que está listado roda, sem shell, com HOME vazio e ambiente mínimo
+- `evals/` casos (`cases.yaml`) e testes escondidos (`hidden/`, pasta reservada no worktree: o agente não lê); `uv run leona eval run|compare`; `tests/eval_reference/` são soluções corretas que provam que os testes escondidos são resolvíveis
+- `scripts/deploy.sh` (gate + rollback), `restart-services.sh`, `smoke-panel.sh`, `.github/workflows/ci.yml`
 - `infra/launchd/` e `scripts/install-service.sh` serviço do worker no macOS
 - `examples/` projetos-alvo para os agentes trabalharem
 - `tests/` testes sem chamar modelo (`uv run pytest`)
@@ -45,3 +48,7 @@ Segredos ficam só em `infra/.env` (ignorado). Um resumo de endereços e senhas 
 ## Painel e arquivos de configuração
 
 O painel edita `agents/*.md` e `flows/*.yaml`. Essas mudanças são arquivos do repo: depois de salvar no painel, commitar e pushar (o painel mostra um aviso do que está pendente). Chaves virtuais dos agentes ficam em `runs/agent-keys.json` (ignorado).
+
+## Deploy
+
+No Mac mini: `scripts/deploy.sh` (ou `DEPLOY_INFRA=1 scripts/deploy.sh` para atualizar o Docker). Ele recusa se houver arquivo versionado alterado e só aceita avanço direto da main. Falha em qualquer etapa = rollback automático para o commit anterior.

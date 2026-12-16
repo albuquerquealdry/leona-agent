@@ -19,6 +19,9 @@ uv run leona panel                                            # fase 5: painel e
 scripts/build-web.sh                                         # gera o front Next.js (uma vez, ou depois de mexer em web/)
 uv run leona keys sync                                       # chaves virtuais com budget diário por agente
 uv run leona flow check                                      # valida flows/dev.yaml
+uv run leona eval run --label base                           # fase 6: avalia os agentes (precisa do gateway)
+uv run leona eval compare base novo                          # trocar de modelo piorou?
+scripts/deploy.sh                                            # fase 6: puxa a main, testa, builda, reinicia; rollback se falhar
 uv run pytest                                                # testes sem chamar modelo
 ```
 

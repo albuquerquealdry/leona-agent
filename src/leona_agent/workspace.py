@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+HIDDEN_DIRS = {"evals"}   # testes escondidos das avaliações: o agente não pode ler
 MAX_FILE_CHARS = 30_000
 MAX_OUTPUT_CHARS = 4_000
 
@@ -44,8 +45,11 @@ class Workspace:
         p = (self.root / rel).resolve()
         if p != self.root and self.root not in p.parents:
             raise ValueError(f"caminho fora do worktree: {rel}")
+        top = p.relative_to(self.root).parts[:1]
         if ".git" in p.relative_to(self.root).parts:
             raise ValueError("não é permitido acessar .git")
+        if top and top[0] in HIDDEN_DIRS:
+            raise ValueError(f"a pasta {top[0]} é reservada")
         return p
 
     def list_files(self, path: str = ".") -> str:
@@ -53,7 +57,7 @@ class Workspace:
         out = []
         for f in sorted(base.rglob("*")):
             rel = f.relative_to(self.root)
-            if f.is_file() and not {".git", "__pycache__", ".pytest_cache", ".venv", "runs"} & set(rel.parts):
+            if f.is_file() and not ({".git", "__pycache__", ".pytest_cache", ".venv", "runs"} | HIDDEN_DIRS) & set(rel.parts):
                 out.append(str(rel))
         return "\n".join(out[:300]) or "(vazio)"
 

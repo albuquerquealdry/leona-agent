@@ -22,10 +22,20 @@ class Agent:
     cat: dict = field(default_factory=dict)     # aparência no painel: color, accessory, stripes
 
 
+MODEL_OVERRIDE: str | None = None   # usado pelas avaliações para comparar modelos sem mexer nos arquivos
+
+
+def set_model_override(model: str | None) -> None:
+    global MODEL_OVERRIDE
+    MODEL_OVERRIDE = model
+
+
 def load_agent(name: str) -> Agent:
     path = AGENTS_DIR / f"{name}.md"
     if not path.exists():
         raise FileNotFoundError(f"agente '{name}' não existe em {AGENTS_DIR}")
     _, front, body = path.read_text().split("---", 2)
     meta = yaml.safe_load(front)
+    if MODEL_OVERRIDE:
+        meta = {**meta, "model": MODEL_OVERRIDE}
     return Agent(system=body.strip(), **meta)

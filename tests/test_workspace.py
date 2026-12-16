@@ -55,3 +55,11 @@ def test_commit_fica_na_branch_do_run(ws):
     ws.call("write_file", {"path": "proj/a.py", "content": "a = 1\n"})
     assert ws.commit("teste")
     assert ws.branch == "leona/t1"
+
+
+def test_pasta_evals_e_invisivel_e_ilegivel(ws):
+    """Os testes escondidos das avaliações moram em evals/: o agente não pode listá-los nem lê-los."""
+    (ws.root / "evals" / "hidden").mkdir(parents=True)
+    (ws.root / "evals" / "hidden" / "test_x.py").write_text("segredo = 1\n")
+    assert "reservada" in ws.call("read_file", {"path": "evals/hidden/test_x.py"})
+    assert "evals" not in ws.call("list_files", {"path": "."})

@@ -18,7 +18,7 @@ export type Cost = {
 };
 export type FlowInfo = { name: string; steps: number; ok: boolean; erro?: string };
 export type Step = {
-  type: "plan" | "code" | "tests" | "review" | "agent"; agent?: string; next?: string; on_pass?: string; on_fail?: string;
+  type: "plan" | "code" | "tests" | "review" | "agent" | "harness"; harness?: string; agent?: string; next?: string; on_pass?: string; on_fail?: string;
   on_approve?: string; on_reject?: string; verdict?: boolean; include?: string[]; output?: string; instruction?: string;
 };
 export type FlowYaml = { name?: string; start: string; limits?: { max_iterations?: number; max_cost_usd?: number; max_steps?: number }; steps: Record<string, Step> };

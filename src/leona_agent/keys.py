@@ -52,3 +52,15 @@ def sync_all() -> dict[str, str]:
         out[agent.name] = sync_agent(agent, keys)
     _save(keys)
     return out
+
+
+def spend_of(agent_name: str) -> float:
+    """Gasto acumulado da chave virtual do agente no gateway (0 se não houver chave ou o gateway não responder)."""
+    key = key_for(agent_name)
+    if not key:
+        return 0.0
+    try:
+        r = requests.get(f"{_BASE}/key/info", headers=_hdr(), params={"key": key}, timeout=10)
+        return float(r.json()["info"].get("spend") or 0.0) if r.status_code == 200 else 0.0
+    except Exception:  # noqa: BLE001
+        return 0.0

@@ -260,10 +260,10 @@ a { color: var(--accent); }
           <p class="done">Pronto quando: abro uma issue, vou fazer outra coisa e recebo um PR com resumo e custo.</p>
         </div>
       </li>
-      <li class="phase now">
+      <li class="phase">
         <div class="badge">5</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Painel de fluxos e custo</h3><span class="tag">no ar</span></div>
+          <div class="phase-head"><h3>Painel de fluxos e custo</h3><span class="tag">concluída</span></div>
           <ul>
             <li>Fluxos em <code>flows/*.yaml</code> (passos, tipos e rotas), validados antes de salvar. Passo genérico <code>agent</code>: qualquer agente, com o contexto que você escolher, podendo julgar e voltar. Painel próprio em Next.js (<code>uv run leona panel</code>, localhost:8088): interface clean monocromática estilo Notion, com cada agente desenhado como um gatinho em linha preta. Você cria, edita e apaga gatinhos (formato, pelagem, acessório, modelo, ferramentas, prompt, ração); os jobs mostram a conversa em balões; o fluxo é desenhado como gatinhos ligados por setas. Decidi não usar n8n/Dify aqui: o fluxo já é um arquivo versionado e o painel edita esse arquivo. O n8n pode voltar só como gatilho (Jira etc.).</li>
             <li>Dashboard de custo por agente, modelo, provider, dia e rodada, lendo o gateway. A ração do dia é o budget de cada gatinho.</li>
@@ -272,12 +272,19 @@ a { color: var(--accent); }
           <p class="done">Pronto quando: crio um fluxo novo no painel sem mexer em código e vejo quanto ele gastou.</p>
         </div>
       </li>
-      <li class="phase">
+      <li class="phase now">
         <div class="badge">6</div>
         <div class="phase-body">
-          <div class="phase-head"><h3>Deploy e maturidade</h3></div>
+          <div class="phase-head"><h3>Deploy e maturidade</h3><span class="tag">no ar, com pendências</span></div>
           <ul>
-            <li>CI/CD com gate de aprovação e rollback.</li>
+            <li><b>Deploy com gate e rollback</b>: <code>scripts/deploy.sh</code> puxa a main, roda testes, gera o front, reinicia os serviços e confere. Se qualquer etapa falhar, volta ao commit anterior sozinho. Testado em repositórios de mentira. CI do GitHub em <code>.github/workflows/ci.yml</code>.</li>
+            <li><b>Passo harness</b>: <code>type: harness</code> chama um programa externo de uma lista fixa (<code>harnesses.yaml</code>) com o modelo e a chave do gatinho, então custo e budget continuam valendo. OpenHands já está configurado ali; falta instalar.</li>
+            <li><b>Fallback no gateway</b>: se um modelo falhar, o LiteLLM tenta o próximo sozinho (hoje entre os dois Gemini; o ideal é cruzar providers).</li>
+            <li><b>Avaliações</b>: <code>leona eval run</code> roda casos fixos com testes escondidos que o agente não consegue ler; <code>leona eval compare</code> avisa se trocar de modelo piorou.</li>
+          </ul>
+          <p class="done">Pendente: instalar o OpenHands (precisa de disco), testar o fallback e rodar a primeira avaliação ao vivo (precisam do gateway), e marcar o CI como obrigatório nas regras de branch do GitHub.</p>
+        </div>
+      </li>
             <li>Passo <code>harness</code>: OpenHands (ou outro) no lugar do Coder caseiro, ainda a pesquisar.</li>
             <li>Fallback automático entre providers e roteamento por custo.</li>
             <li>Avaliações para medir se mudar de modelo piorou o resultado.</li>

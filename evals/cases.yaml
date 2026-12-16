@@ -1,0 +1,19 @@
+# Casos fixos para medir os agentes. Cada caso tem uma tarefa e testes ESCONDIDOS (evals/hidden/<id>/):
+# o agente nunca os vê (a pasta evals/ é reservada no worktree), então não dá para "passar colando o teste".
+- id: slugify
+  workdir: examples/evalbed
+  task: >-
+    Crie examples/evalbed/slug.py com a função slugify(texto: str) -> str: converte para minúsculas, remove acentos,
+    troca qualquer sequência de caracteres que não sejam letras ou números por um único hífen e não deixa hífen nas pontas.
+    Texto vazio devolve string vazia. Crie também os seus próprios testes.
+- id: duracao
+  workdir: examples/evalbed
+  task: >-
+    Crie examples/evalbed/duracao.py com a função parse_duration(texto: str) -> int que converte durações como '1h30m15s',
+    '90s', '2h' ou '45m10s' em segundos. Unidades aceitas: h, m, s, em ordem decrescente e sem repetir. Entrada vazia, unidade
+    desconhecida, número sem unidade, unidades fora de ordem ou repetidas devem levantar ValueError. Crie também os seus próprios testes.
+- id: romano
+  workdir: examples/evalbed
+  task: >-
+    Crie examples/evalbed/romano.py com a função para_romano(n: int) -> str que converte inteiros de 1 a 3999 em algarismos
+    romanos (4 é IV, 9 é IX, 1994 é MCMXCIV). Fora desse intervalo, ou se não for int, levante ValueError. Crie também os seus próprios testes.

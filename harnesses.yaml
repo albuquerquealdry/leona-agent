@@ -1,0 +1,16 @@
+# Harnesses externos que um passo `type: harness` pode chamar. Só o que está listado aqui roda:
+# o fluxo escolhe pelo NOME, nunca escreve o comando (o painel edita fluxos, não esta lista).
+#
+# Placeholders: {task} {model} {gateway_url} {agent_key}. O comando roda dentro do worktree, sem shell,
+# com um HOME vazio e só estas variáveis de ambiente (nenhuma chave do host vaza).
+#
+# Para ligar o OpenHands:  uv tool install openhands --python 3.12   (precisa de algumas centenas de MB livres)
+openhands:
+  description: OpenHands CLI em modo headless, falando com o gateway (custo e budget do agente valem)
+  command: ["openhands", "--headless", "--override-with-envs", "-t", "{task}"]
+  env:
+    LLM_MODEL: "openai/{model}"
+    LLM_BASE_URL: "{gateway_url}"
+    LLM_API_KEY: "{agent_key}"
+  timeout: 900
+  install_hint: "uv tool install openhands --python 3.12"

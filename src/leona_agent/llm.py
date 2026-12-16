@@ -12,7 +12,9 @@ _clients: dict[str, OpenAI] = {}
 
 def _client_for(agent: Agent) -> OpenAI:
     """Cada agente usa a própria chave virtual (budget diário no gateway); sem chave, cai na do gateway."""
-    key = key_for(agent.name) or GATEWAY_KEY or "sem-chave"
+    from . import agents as _agents
+    # com modelo forçado (avaliação) a chave do agente não vale: ela só libera o modelo original
+    key = (GATEWAY_KEY if _agents.MODEL_OVERRIDE else key_for(agent.name)) or GATEWAY_KEY or "sem-chave"
     if key not in _clients:
         _clients[key] = OpenAI(base_url=GATEWAY_URL, api_key=key)
     return _clients[key]

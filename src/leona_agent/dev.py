@@ -10,7 +10,9 @@ from langgraph.graph import END, START, StateGraph
 
 from .agents import load_agent
 from .flow import Flow, load_flow
-from .llm import ask, ask_tools
+from . import harness as harness_mod
+from .keys import spend_of
+from .llm import Reply, ask, ask_tools
 from .workspace import TOOLS, Workspace
 
 
@@ -151,7 +153,28 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None):
             return out
         return node
 
-    makers = {"plan": make_plan, "code": make_code, "tests": make_tests, "review": make_review, "agent": make_agent}
+    def make_harness(name, st):
+        """Passo com harness externo: ele altera o worktree sozinho; o custo vem da diferença de gasto da chave do agente."""
+        def node(state):
+            agent = load_agent(st["agent"])
+            it = state["iteration"] + 1
+            msg = f"Tarefa:\n{state['task']}\n\nPlano:\n{state['plan']}\n\nPasta do projeto: {ws.workdir}"
+            if not state["tests_ok"] and state["test_output"]:
+                msg += f"\n\nOs testes FALHARAM na última tentativa. Saída:\n{state['test_output']}"
+            if state["review"] and not state["approved"]:
+                msg += f"\n\nO Reviewer REPROVOU. Parecer:\n{state['review']}"
+            before = spend_of(agent.name)
+            try:
+                spec = harness_mod.resolve(st["harness"], agent, msg)
+                code, out = harness_mod.run(spec, ws.root)
+                text = f"[{st['harness']} saiu com código {code}]\n{out}"
+            except harness_mod.HarnessUnavailable as e:
+                text = f"ERRO: {e}"
+            cost = max(0.0, spend_of(agent.name) - before)
+            return {"iteration": it, "review": "", **_record(state, agent.name, Reply(text, cost, 0, 0), it)}
+        return node
+
+    makers = {"plan": make_plan, "code": make_code, "harness": make_harness, "tests": make_tests, "review": make_review, "agent": make_agent}
     end = lambda t: END if t == "end" else t  # noqa: E731
 
     g = StateGraph(DevState)
@@ -160,7 +183,7 @@ def build_dev_graph(ws: Workspace, flow: Flow | None = None):
     g.add_edge(START, flow.start)
     for name, st in flow.steps.items():
         kind = st["type"]
-        if kind in ("plan", "code") or (kind == "agent" and not st.get("verdict")):
+        if kind in ("plan", "code", "harness") or (kind == "agent" and not st.get("verdict")):
             g.add_edge(name, end(st["next"]))
         elif kind == "tests":
             ok, bad = end(st["on_pass"]), end(st["on_fail"])

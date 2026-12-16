@@ -3,6 +3,7 @@
 Tipos de passo:
   plan    agente escreve o plano                       -> next
   code    agente com ferramentas altera o worktree     -> next
+  harness harness externo (ex: openhands, de harnesses.yaml) altera o worktree, com o modelo e a chave do `agent` -> next
   tests   roda o pytest (sem modelo)                   -> on_pass / on_fail
   review  agente aprova ou reprova o diff              -> on_approve / on_reject
   agent   passo genérico: qualquer agente, qualquer contexto
@@ -20,8 +21,8 @@ import yaml
 from .config import ROOT
 
 FLOWS_DIR = ROOT / "flows"
-BASE_ROUTES = {"plan": ("next",), "code": ("next",), "tests": ("on_pass", "on_fail"), "review": ("on_approve", "on_reject")}
-NEEDS_AGENT = {"plan", "code", "review", "agent"}
+BASE_ROUTES = {"plan": ("next",), "code": ("next",), "harness": ("next",), "tests": ("on_pass", "on_fail"), "review": ("on_approve", "on_reject")}
+NEEDS_AGENT = {"plan", "code", "review", "agent", "harness"}
 INCLUDES = {"plan", "test_output", "review", "diff"}
 FLOW_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
@@ -61,6 +62,10 @@ def parse_flow(text: str) -> Flow:
                 load_agent(st.get("agent", ""))
             except Exception:  # noqa: BLE001
                 errors.append(f"{name}: agente {st.get('agent')!r} não existe em agents/")
+        if kind == "harness":
+            from .harness import load_harnesses
+            if st.get("harness") not in load_harnesses():
+                errors.append(f"{name}: harness {st.get('harness')!r} não está em harnesses.yaml")
         for item in st.get("include", []) or []:
             if item not in INCLUDES and not str(item).startswith("notes."):
                 errors.append(f"{name}.include: {item!r} inválido (use {', '.join(sorted(INCLUDES))} ou notes.<saida>)")

@@ -137,6 +137,14 @@ def main() -> None:
     sub.add_parser("reject", help="descarta o job, o worktree e a branch").add_argument("job_id", type=int)
     pn = sub.add_parser("panel", help="painel local: jobs, custo, agentes e fluxo")
     pn.add_argument("--port", type=int, default=8088)
+    ev = sub.add_parser("eval", help="avalia os agentes com casos fixos e testes escondidos")
+    ev.add_argument("action", choices=["run", "compare"])
+    ev.add_argument("refs", nargs="*", help="run: nada; compare: duas avaliações (arquivo ou parte do nome)")
+    ev.add_argument("--label", default="base")
+    ev.add_argument("--model", help="força este modelo em todos os agentes (precisa existir no gateway)")
+    ev.add_argument("--case", help="roda só um caso")
+    ev.add_argument("--flow", default="dev")
+    ev.add_argument("--keep", action="store_true", help="não apaga os worktrees dos casos")
     k = sub.add_parser("keys", help="chaves virtuais por agente (budget diário no gateway)")
     k.add_argument("action", choices=["sync"])
     f = sub.add_parser("flow", help="valida um fluxo em flows/")
@@ -147,6 +155,19 @@ def main() -> None:
         from .panel import serve_panel
         serve_panel(args.port)
         sys.exit(0)
+    if args.cmd == "eval":
+        from . import evals
+        if args.action == "compare":
+            if len(args.refs) != 2:
+                print("use: leona eval compare <antes> <depois>"); sys.exit(2)
+            lines, regressed = evals.compare(evals.load_result(args.refs[0]), evals.load_result(args.refs[1]))
+            print("\n".join(lines)); sys.exit(1 if regressed else 0)
+        cases = evals.load_cases(args.case)
+        print(f"avaliação '{args.label}' | modelo: {args.model or 'o de cada agente'} | fluxo {args.flow} | {len(cases)} caso(s)")
+        result = evals.run_eval(cases, label=args.label, model=args.model, flow=args.flow, keep=args.keep)
+        sm = result["summary"]
+        print(f"\nacerto {sm['passed']}/{sm['total']} | custo total US$ {sm['cost_usd']:.4f} | iterações médias {sm['avg_iterations']:.1f}\nsalvo em {evals.save(result)}")
+        sys.exit(0 if sm["passed"] == sm["total"] else 1)
     if args.cmd == "keys":
         from .keys import sync_all
         for name, what in sync_all().items():
