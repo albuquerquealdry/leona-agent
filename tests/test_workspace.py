@@ -97,3 +97,47 @@ def test_falha_ao_instalar_dependencias_volta_como_erro_de_teste(ws, monkeypatch
     ws.call("write_file", {"path": "proj/requirements.txt", "content": "pacote-que-nao-existe\n"})
     ok, out = ws.run_tests()
     assert not ok and "ambiente de testes" in out and "pacote-que-nao-existe" in out
+
+
+def test_uv_nao_baixa_python_e_usa_o_que_ja_existe(ws, monkeypatch, tmp_path):
+    from leona_agent import workspace as W
+    monkeypatch.setattr(W, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(W.shutil, "which", lambda x: "/usr/bin/uv")
+    vistos = []
+
+    def fake_run(cmd, **k):
+        vistos.append(k.get("env", {}))
+        if cmd[:2] == ["uv", "venv"]:
+            pasta = __import__("pathlib").Path(cmd[-1]); (pasta / "bin").mkdir(parents=True); (pasta / "bin" / "python").write_text("")
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(W.subprocess, "run", fake_run)
+    ws.call("write_file", {"path": "proj/requirements.txt", "content": "x\n"})
+    ws._test_python(ws._safe("proj"))
+    assert all(e.get("UV_PYTHON_DOWNLOADS") == "never" and "python" in e["UV_PYTHON_INSTALL_DIR"] for e in vistos)
+
+
+def test_python_do_venv_sumiu_vira_falha_de_teste_e_nao_excecao(ws, monkeypatch):
+    monkeypatch.setattr(ws, "_test_python", lambda cwd: "/nao/existe/bin/python")
+    ok, out = ws.run_tests()
+    assert not ok and "ERRO ao executar o pytest" in out
+
+
+def test_venv_quebrado_de_tentativa_anterior_e_refeito(ws, monkeypatch, tmp_path):
+    from leona_agent import workspace as W
+    monkeypatch.setattr(W, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(W.shutil, "which", lambda x: "/usr/bin/uv")
+    ws.call("write_file", {"path": "proj/requirements.txt", "content": "y\n"})
+    import hashlib
+    h = hashlib.sha256((ws._safe("proj") / "requirements.txt").read_bytes()).hexdigest()[:10]
+    quebrado = tmp_path / "runs" / "venvs" / f"{ws.repo.name}-{h}"
+    (quebrado / "bin").mkdir(parents=True); (quebrado / "bin" / "python").symlink_to("/caminho/apagado/python")   # link solto
+    criados = []
+
+    def fake_run(cmd, **k):
+        if cmd[:2] == ["uv", "venv"]:
+            criados.append(1); (quebrado / "bin").mkdir(parents=True); (quebrado / "bin" / "python").write_text("")
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(W.subprocess, "run", fake_run)
+    assert ws._test_python(ws._safe("proj")).endswith("python") and criados == [1]

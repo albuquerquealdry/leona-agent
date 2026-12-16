@@ -55,7 +55,8 @@ class Project:
         return (f"\n\n## Projeto \"{self.name}\"\n{self.description}\n\n## Requisitos (cada um precisa de pelo menos um teste automatizado)\n{reqs}\n\n"
                 "## Ambiente\nO app roda num container Docker (sandbox local). Crie um `Dockerfile` na raiz do projeto: o app deve escutar em "
                 "0.0.0.0 na porta 8000 e `GET /` deve responder 200. Use dependências leves (imagens `-slim` ou `-alpine`). "
-                "Os testes ficam em `tests/` e rodam com pytest.")
+                "Os testes ficam em `tests/` e rodam com pytest. As dependências do `requirements.txt` (mais o pytest) já são instaladas pela plataforma "
+                "antes dos testes: NÃO rode pip nem instale pacotes dentro dos testes ou do código.")
 
     def as_dict(self) -> dict:
         return {"name": self.name, "description": self.description, "path": self.path, "port": self.port, "level": self.level,

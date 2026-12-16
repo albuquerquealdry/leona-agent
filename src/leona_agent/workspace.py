@@ -88,8 +88,11 @@ class Workspace:
         py = venv / "bin" / "python"
         if py.exists():
             return str(py)
+        shutil.rmtree(venv, ignore_errors=True)   # sobra de uma tentativa anterior quebrada (ex: link para Python apagado)
         with tempfile.TemporaryDirectory(prefix="leona-uv-") as home:
-            env = {"PATH": os.environ.get("PATH", ""), "HOME": home, "UV_CACHE_DIR": str(RUNS_DIR / "uv-cache"), "LANG": "C.UTF-8"}
+            # HOME é descartável, mas o Python gerenciado pelo uv tem que ficar onde já está (senão o venv aponta para uma pasta apagada)
+            env = {"PATH": os.environ.get("PATH", ""), "HOME": home, "UV_CACHE_DIR": str(RUNS_DIR / "uv-cache"), "LANG": "C.UTF-8",
+                   "UV_PYTHON_INSTALL_DIR": str(Path.home() / ".local" / "share" / "uv" / "python"), "UV_PYTHON_DOWNLOADS": "never"}
             steps = [["uv", "venv", "--python", "3.12", str(venv)],
                      ["uv", "pip", "install", "--python", str(py), "--only-binary", ":all:", "-r", str(req), "pytest"]]
             for cmd in steps:
@@ -111,6 +114,8 @@ class Workspace:
                                cwd=cwd, env=env, capture_output=True, text=True, timeout=120)
         except subprocess.TimeoutExpired:
             return False, "ERRO: testes passaram de 120s e foram interrompidos"
+        except OSError as e:   # ex: o Python do venv sumiu
+            return False, f"ERRO ao executar o pytest: {e}"
         out = (r.stdout + r.stderr)[-MAX_OUTPUT_CHARS:]
         return r.returncode == 0, out
 

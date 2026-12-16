@@ -57,6 +57,7 @@ def test_requisito_sem_texto_e_recusado():
 def test_texto_da_tarefa_leva_requisitos_e_ambiente():
     t = P.create_project("loja", "uma loja", REQ).task_suffix()
     assert "R1: página inicial" in t and "aceite: GET / contém 3 preços" in t and "Dockerfile" in t and "porta 8000" in t
+    assert "NÃO rode pip" in t
 
 
 def _agent_branch(repo, run="r1"):
