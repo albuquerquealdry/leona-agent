@@ -163,3 +163,21 @@ def test_untracked_leftovers_on_main_are_cleaned_but_tracked_changes_block(team,
     (repo / "AGENTS.md").write_text("mexido à mão")
     with pytest.raises(ValueError, match="versionados alterados"):
         E.start(p["slug"], background=False)
+
+
+def test_redo_keeps_previous_attempt_and_build_output_stays_out(team, monkeypatch):
+    p = _ready_project(team)
+
+    def run(agent, repo_, task, log):
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("")
+        (repo_ / "app.py").write_text("v")
+        (repo_ / ".next").mkdir(exist_ok=True)
+        (repo_ / ".next" / "cache.bin").write_text("lixo")
+        return True, "fiz"
+    monkeypatch.setattr(E, "run_card", run)
+    E.start(p["slug"], background=False)
+    repo = E.repo_of(P.load(p["slug"]))
+    assert ".next" not in git(repo, "show", "--name-only", "--format=", "card/C1")
+    E.back_to_queue(p["slug"], "C1")
+    assert "tentativa/C1-1" in git(repo, "branch")

@@ -168,7 +168,7 @@ def make_call_tool(p: dict, team_map: dict, log: list, lider: str = ""):
                 r = projetos.marcar_pronto(p, team_map)
             elif name == "pedir_ajuste":
                 projetos.save(p)       # o card pode ter acabado de ser corrigido nesta mesma resposta
-                execucao.redo(p["slug"], args.get("card", ""), args.get("feedback", ""))
+                execucao.redo(p["slug"], execucao.card_id_of(args.get("card", "")), args.get("feedback", ""))
                 r = f"{args.get('card')} voltou para o gato refazer com o feedback; ele já começou"
             elif name == "executar":
                 projetos.save(p)

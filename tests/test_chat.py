@@ -79,3 +79,31 @@ def test_app_plan_detects_stacks(tmp_path):
     empty.mkdir()
     with pytest.raises(ValueError):
         apps.plan(empty)
+
+
+def test_card_id_normalized():
+    assert E.card_id_of('C1 "Setup inicial do Next.js"') == "C1"
+    assert E.card_id_of("c12") == "C12"
+
+
+def test_run_local_refuses_when_nothing_to_run_or_card_running(team, monkeypatch):
+    from leona_agent.agents import load_agent
+    p = _ready_project(team)
+    b = load_agent("biscoito")
+    assert chat.start_app(p["slug"], b, None).startswith("ERRO: o projeto ainda não tem código")
+    monkeypatch.setattr(E, "run_card", fake_run({"notas.txt": "sem app"}))
+    E.start(p["slug"], background=False)
+    r = chat.start_app(p["slug"], b, 'C1 "API"')
+    assert r.startswith("ERRO: não há app para rodar no C1")
+    E._set(p["slug"], "C1", status="fazendo")
+    assert "está sendo feito agora" in chat.start_app(p["slug"], b, "C1")
+
+
+def test_bare_yes_never_discards_a_card(team, monkeypatch):
+    from leona_agent.agents import load_agent
+    p = _ready_project(team)
+    monkeypatch.setattr(E, "run_card", fake_run({"app.py": "1"}))
+    E.start(p["slug"], background=False)
+    b = load_agent("biscoito")
+    r = chat.make_call_tool(p["slug"], b, "sim", [])("pedir_ajuste", {"card": "C1", "feedback": "algo"})
+    assert r.startswith("ERRO") and E.state(p["slug"])["C1"]["status"] == "revisar"

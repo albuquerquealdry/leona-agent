@@ -21,6 +21,8 @@ from .config import DATA_DIR
 
 _lock = threading.Lock()
 APPROVE = re.compile(r"aprov|junt[ae]|merge|manda ver|pode subir|pode mandar|pode integrar", re.I)
+# só confirmação, sem dizer o que mudar: não serve para descartar o trabalho de um card
+BARE = re.compile(r"^\W*(sim|s|ok|okay|pode|pode sim|beleza|blz|isso|claro|bora|vai|manda|show|top|uhum|aham|yes)\W*$", re.I)
 HISTORY = 16
 
 
@@ -173,7 +175,9 @@ def system_for(p: dict, agent: Agent) -> str:
              "Se o dono pedir mudança no seu card em revisão ou que falhou (inclusive \"toca o que o líder anotou\"), use "
              "pedir_ajuste com um feedback completo, juntando o pedido dele e o que foi combinado na conversa recente.\n"
              "Nunca diga que fez algo sem ter chamado a ferramenta nesta resposta.\n"
-             "Quando terminar uma ação, diga o próximo passo em forma de pergunta curta. Nunca cite o nome das ferramentas "
+             "Pergunte só quando precisar de uma decisão do dono, e uma coisa por vez, bem específica (\"posso rodar o C1 "
+             "pra você ver?\"). Não ofereça ajustes sem o dono pedir e não pergunte se deve avisar: avisar é automático. "
+             "Nunca cite o nome das ferramentas "
              "nem use crases para elas: fale como gente (\"posso rodar local pra você ver?\").")
     if agent.system:
         out += f"\n\nInstruções do dono para você:\n{agent.system}"
@@ -210,12 +214,21 @@ def start_app(slug: str, agent: Agent, card: str | None) -> str:
     """Sobe o app em segundo plano; quando estiver no ar (ou falhar), o gato avisa no chat."""
     p = projetos.load(slug)
     st = execucao.state(slug)
-    card = card or _my_review_card(p, agent)
+    card = execucao.card_id_of(card) if card else _my_review_card(p, agent)
     status = st.get(card or "", {}).get("status")
+    if status == "fazendo":
+        return f"ERRO: o {card} está sendo feito agora; só dá para rodar quando terminar (eu aviso no chat)"
     ref, label = (f"card/{card}", card) if card and status == "revisar" else ("main", "main")
     repo = execucao.repo_of(p)
     if not (repo / ".git").exists():
         return "ERRO: o projeto ainda não tem código (nenhum card executado)"
+    try:   # confere já se dá para rodar, para não prometer uma URL que não vem
+        probe = DATA_DIR / "apps" / f"_probe-{slug}"
+        apps._export(repo, ref, probe)
+        apps.plan(probe)
+    except Exception as e:  # noqa: BLE001
+        where = f"no {label}" if label != "main" else "na main (nada aprovado ainda)"
+        return f"ERRO: não há app para rodar {where}: {e}"
 
     def work():
         try:
@@ -254,6 +267,9 @@ def make_call_tool(slug: str, agent: Agent, owner_text: str, log: list):
                         apps.stop(slug)
                     r = f"{args['card']} aprovado e juntado à main do projeto"
             elif name == "pedir_ajuste":
+                if BARE.match(owner_text.strip()):
+                    raise ValueError("o dono só confirmou, não disse o que mudar; pergunte o que ele quer mudar "
+                                     "(refazer descarta a versão em revisão)")
                 execucao.redo(slug, args["card"], args.get("feedback", owner_text))
                 r = f"{args['card']} voltou para fazer de novo com o pedido do dono; já comecei"
             elif name == "executar":

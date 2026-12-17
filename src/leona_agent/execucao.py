@@ -153,6 +153,31 @@ def _clean_main(repo: Path) -> None:
         _git(repo, "clean", "-fdq")
 
 
+def card_id_of(value) -> str:
+    """O modelo às vezes manda 'C1 "Setup inicial..."' ou 'c1': fica só o id."""
+    import re
+    m = re.search(r"[Cc](\d+)", str(value or ""))
+    return f"C{m[1]}" if m else str(value or "").strip()
+
+
+def ensure_gitignore(repo: Path) -> None:
+    """Acrescenta à .gitignore do projeto as regras básicas que faltarem (build, cache, dependências), para nada disso
+    entrar no commit do card. Projetos criados antes das regras novas ganham elas no próximo card."""
+    path = repo / ".gitignore"
+    have = set(path.read_text().splitlines()) if path.exists() else set()
+    missing = [ln for ln in GITIGNORE.splitlines() if ln and ln not in have]
+    if missing:
+        with open(path, "a") as f:
+            f.write(("\n" if have else "") + "\n".join(missing) + "\n")
+
+
+def _keep_attempt(repo: Path, card_id: str, n) -> None:
+    """Antes de descartar a branch de um card, guarda a tentativa em tentativa/<card>-<n> (nada se perde)."""
+    branch = f"card/{card_id}"
+    if _git(repo, "rev-parse", "--verify", "--quiet", branch, check=False) and n:
+        _git(repo, "branch", "-f", f"tentativa/{card_id}-{n}", branch, check=False)
+
+
 def _stop_app_of(slug: str, card_id: str) -> None:
     """O app rodando local mostra a versão deste card? Ela deixou de existir (refazer/descartar/aprovar): derruba."""
     try:
@@ -209,6 +234,7 @@ def task_for(p: dict, card: dict, st: dict) -> str:
 
 def start(slug: str, card_id: str | None = None, *, background: bool = True) -> dict:
     p = projetos.load(slug)
+    card_id = card_id_of(card_id) if card_id else None
     if p["etapa"] != "pronto":
         raise ValueError("o projeto ainda não está pronto: termine o plano com o líder")
     with _lock:
@@ -250,6 +276,8 @@ def _work(slug: str, card_id: str, log: Path) -> None:
         before = keys.spend_of(agent.name)
         ok, msg = run_card(agent, repo, task_for(p, card, state(slug)), log)
         cost = max(0.0, keys.spend_of(agent.name) - before)
+        ensure_gitignore(repo)
+        _git(repo, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".next", "node_modules", ".npm", check=False)
         _git(repo, "add", "-A")
         if _git(repo, "diff", "--cached", "--name-only"):
             _git(repo, "commit", "-q", "--no-verify", "-m", f"{card_id}: {card['titulo']}\n\nFeito por {agent.display} (OpenHands).")
@@ -289,6 +317,7 @@ def _finish(slug: str, card_id: str, status: str, msg: str, files: list, cost: f
 
 
 def _card_in(slug: str, card_id: str, *allowed: str) -> tuple[dict, dict]:
+    card_id = card_id_of(card_id)
     p = projetos.load(slug)
     card = next((c for c in p["cards"] if c["id"] == card_id), None)
     if not card:
@@ -300,6 +329,7 @@ def _card_in(slug: str, card_id: str, *allowed: str) -> tuple[dict, dict]:
 
 
 def approve(slug: str, card_id: str) -> dict:
+    card_id = card_id_of(card_id)
     p, card = _card_in(slug, card_id, "revisar")
     _stop_app_of(slug, card_id)
     repo = repo_of(p)
@@ -316,16 +346,20 @@ def redo(slug: str, card_id: str, feedback: str) -> dict:
     feedback = (feedback or "").strip()
     if not feedback:
         raise ValueError("diga o que precisa mudar")
+    card_id = card_id_of(card_id)
     p, _ = _card_in(slug, card_id, "revisar", "falhou", "pronto")    # na fila: só guarda o pedido e começa
     _stop_app_of(slug, card_id)
+    _keep_attempt(repo_of(p), card_id, state(slug).get(card_id, {}).get("tentativa"))
     _drop_branch(repo_of(p), f"card/{card_id}")
     _set(slug, card_id, status="pronto", feedback=feedback[:2000])
     return start(slug, card_id)
 
 
 def back_to_queue(slug: str, card_id: str) -> dict:
+    card_id = card_id_of(card_id)
     p, _ = _card_in(slug, card_id, "revisar", "falhou")
     _stop_app_of(slug, card_id)
+    _keep_attempt(repo_of(p), card_id, state(slug).get(card_id, {}).get("tentativa"))
     _drop_branch(repo_of(p), f"card/{card_id}")
     _set(slug, card_id, status="pronto")
     return view(projetos.load(slug))
