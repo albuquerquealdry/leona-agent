@@ -53,6 +53,7 @@ def test_card_cycle_with_approval(team, monkeypatch):
     v = E.approve(p["slug"], "C1")
     assert v["cards"]["C1"]["status"] == "feito" and (repo / "app.py").exists() and v["proximo"] == "C2"
     assert "card/C1" not in git(repo, "branch")
+    assert [x["slug"] for x in P.list_all()] == [p["slug"]]   # o .exec.json não aparece como projeto
     # o card seguinte recebe o que já foi feito
     E.start(p["slug"], background=False)
     assert "C1 API: fiz" in run.calls[1]

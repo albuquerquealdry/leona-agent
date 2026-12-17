@@ -69,6 +69,8 @@ def save(p: dict) -> None:
 def list_all() -> list[dict]:
     out = []
     for path in _dir().glob("*.json"):
+        if path.name.endswith(".exec.json"):     # estado da execução (execucao.py), não é um projeto
+            continue
         p = json.loads(path.read_text())
         out.append({k: p[k] for k in ("slug", "nome", "lider", "etapa", "atualizado", "custo")}
                    | {"segmentos": len(p["segmentos"]), "cards": len(p["cards"]), "objetivo": p["resumo"].get("objetivo", "")})
