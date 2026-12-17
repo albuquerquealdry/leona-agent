@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
 
-from . import agents, execucao, keys, planner, projetos
+from . import agents, apps, chat, execucao, keys, planner, projetos
 from .config import GATEWAY_KEY, GATEWAY_URL, ROOT
 
 WEB = ROOT / "web" / "out"   # gerado por `npm run build` em web/ (Next.js, export estático)
@@ -47,7 +47,12 @@ def save_agent(body: dict) -> dict:
 
 def project_view(p: dict) -> dict:
     team = {a.name: a for a in agents.team()}
-    return {**p, "problemas": projetos.problemas(p, team), "ordem": projetos.ordem(p), "execucao": execucao.view(p)}
+    try:
+        app = apps.status(p["slug"])
+    except Exception:  # noqa: BLE001 - docker fora do ar não pode derrubar a tela
+        app = None
+    return {**p, "problemas": projetos.problemas(p, team), "ordem": projetos.ordem(p), "execucao": execucao.view(p),
+            "chat": chat.timeline(p), "app": app}
 
 
 def make_handler(port: int):
@@ -159,7 +164,7 @@ def make_handler(port: int):
                     text = str(body.get("texto", "")).strip()
                     if not text:
                         raise ValueError("escreva alguma coisa")
-                    return project_view(planner.turn(m[1], text))
+                    return project_view(chat.route(m[1], text))
                 return self._run(talk)
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/pronto", route):
                 def ready():
@@ -178,6 +183,8 @@ def make_handler(port: int):
                         return execucao.redo(m[1], m[2], str(body.get("feedback", "")))
                     return execucao.back_to_queue(m[1], m[2])
                 return self._run(act)
+            if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/app/parar", route):
+                return self._run(lambda: (apps.stop(m[1]), project_view(projetos.load(m[1])))[1])
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/apagar", route):
                 return self._run(lambda: (projetos.delete(m[1]), {"ok": True})[1])
             self._send(404, {"erro": "não encontrado"})

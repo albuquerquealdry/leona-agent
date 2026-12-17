@@ -30,6 +30,15 @@ _running: dict[str, str] = {}               # slug -> card que está rodando ago
 run_card = openhands.run                     # trocado nos testes
 
 
+def _notify(fn: str, *args) -> None:
+    """O gato conta no chat do projeto (chat.py). Falhar aqui nunca derruba a execução."""
+    try:
+        from . import chat
+        getattr(chat, fn)(*args)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
@@ -211,6 +220,7 @@ def start(slug: str, card_id: str | None = None, *, background: bool = True) -> 
         log = DATA_DIR / "execucoes" / slug / f"{card['id']}-{n}.log"
         _set(slug, card["id"], status="fazendo", inicio=_now(), fim=None, log=str(log), resultado="", arquivos=[], tentativa=n)
         _running[slug] = card["id"]
+    _notify("card_started", slug, card, n)
     if background:
         threading.Thread(target=_work, args=(slug, card["id"], log), daemon=True).start()
     else:
@@ -260,6 +270,11 @@ def _finish(slug: str, card_id: str, status: str, msg: str, files: list, cost: f
                                       "feedback": s.get("feedback", ""), "custo": cost, "fim": _now()}]
     _set(slug, card_id, status=status, resultado=msg[:4000], arquivos=files, fim=_now(),
          custo=round(float(s.get("custo") or 0) + cost, 6), historico=hist)
+    try:
+        card = next(c for c in projetos.load(slug)["cards"] if c["id"] == card_id)
+        _notify("card_finished", slug, card, status, msg, files)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _card_in(slug: str, card_id: str, *allowed: str) -> tuple[dict, dict]:

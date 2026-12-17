@@ -10,12 +10,12 @@ export type Etapa = "ideia" | "escopo" | "time" | "cards" | "pronto";
 export type Segmento = { id: string; nome: string; objetivo: string; time: string[] };
 export type Card = { id: string; segmento: string; titulo: string; descricao: string; criterios: string[]; responsavel: string; depende_de: string[]; tamanho: "P" | "M" | "G"; status: "rascunho" | "pronto" };
 export type Acao = { ferramenta: string; resultado: string };
-export type Fala = { quem: "voce" | "lider"; texto: string; em: string; acoes?: Acao[]; custo?: number };
+export type Fala = { quem: string; texto: string; em: string; acoes?: Acao[]; custo?: number; card?: string; url?: string; pergunta?: string; para?: string };
 export type Projeto = {
   slug: string; nome: string; lider: string; etapa: Etapa; criado: string; atualizado: string; custo: number;
   resumo: { problema: string; objetivo: string; publico: string; stack: string; fora_do_escopo: string; notas: string };
   segmentos: Segmento[]; lacunas: { especialidade: string; motivo: string }[]; cards: Card[]; conversa: Fala[];
-  problemas: string[]; ordem: string[]; execucao: Execucao;
+  problemas: string[]; ordem: string[]; execucao: Execucao; chat: Fala[]; app: { card: string; url: string | null } | null;
 };
 export type ProjetoItem = { slug: string; nome: string; lider: string; etapa: Etapa; atualizado: string; custo: number; segmentos: number; cards: number; objetivo: string };
 

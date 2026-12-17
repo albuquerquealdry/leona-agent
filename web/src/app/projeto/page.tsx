@@ -29,11 +29,11 @@ export default function ProjetoPage() {
     return () => clearInterval(t);
   }, [busy, load]);
   const running = !!p?.execucao.rodando;
-  useEffect(() => {   // card rodando: acompanha a cada 3 s
-    if (!running) return;
-    const t = setInterval(load, 3000);
+  useEffect(() => {   // os gatos falam sozinhos (card começou/terminou, app no ar): acompanha a cada 3 s rodando, 6 s parado
+    if (busy) return;
+    const t = setInterval(load, running ? 3000 : 6000);
     return () => clearInterval(t);
-  }, [running, load]);
+  }, [running, busy, load]);
 
   const send = async (msg: string) => {
     if (!slug || !msg.trim() || busy) return;
@@ -51,7 +51,18 @@ export default function ProjetoPage() {
   if (!p) return <div className="page">{err ? <div className="callout"><span className="ic">!</span><span>{err} · <Link href="/">voltar</Link></span></div> : <p className="muted">Carregando…</p>}</div>;
 
   // a fala otimista do dono some quando a conversa salva já tem ela
-  const convo: Fala[] = pending && p.conversa.at(-1)?.texto !== pending ? [...p.conversa, { quem: "voce", texto: pending, em: "" }] : p.conversa;
+  const saved = p.chat ?? p.conversa;
+  const convo: Fala[] = pending && !saved.slice(-3).some((m) => m.quem === "voce" && m.texto === pending.trim()) ? [...saved, { quem: "voce", texto: pending, em: "" }] : saved;
+  const team = Object.values(cats);
+  const who = (m: Fala) => (m.quem === "lider" ? lider : cats[m.quem]);
+  const last = saved.at(-1);
+  const asking = last && last.quem !== "voce" && last.quem !== "lider" && (last.pergunta || last.texto.trim().endsWith("?")) ? last : null;
+  // quem vai responder a mensagem que está sendo enviada (para mostrar a carinha certa pensando)
+  const target = (() => {
+    const t = (pending ?? "").toLowerCase();
+    const cited = team.find((a) => t.includes("@" + a.name) || t.includes("@" + a.nick.toLowerCase()));
+    return cited ?? (asking && !/@/.test(t) ? cats[asking.quem] : lider);
+  })();
 
   return (
     <div className="proj">
@@ -77,16 +88,19 @@ export default function ProjetoPage() {
                 </div>
               </div>
             )}
-            {convo.map((m, i) => <Msg key={i} m={m} lider={lider} />)}
-            {busy && <div className="talk"><AgentCat a={lider} size={44} mood="think" className="alive" /><div className="col"><span className="who">{lider?.nick}</span><div className="bubble thinking"><span /><span /><span /></div></div></div>}
+            {convo.map((m, i) => <Msg key={i} m={m} cat={who(m)} isLeader={m.quem === "lider"} />)}
+            {busy && <div className="talk"><AgentCat a={target} size={44} mood="think" className="alive" /><div className="col"><span className="who">{target?.nick}</span><div className="bubble thinking"><span /><span /><span /></div></div></div>}
+            {!busy && asking && <QuickReplies m={asking} nick={cats[asking.quem]?.nick ?? asking.quem} onSend={send} onFill={setText} />}
             <AutoScroll dep={convo.length + (busy ? 1 : 0)} />
           </div>
-          <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-            {err && <div className="msg err">{err}</div>}
-            <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={busy ? `${lider?.nick ?? "o líder"} está pensando…` : "Responda ou peça uma mudança (Enter envia, Shift+Enter quebra linha)"}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }} />
-            <button className="btn" disabled={busy || !text.trim()}>Enviar</button>
-          </form>
+          {p.app?.url && (
+            <div className="app-strip">
+              <span className="dot fill" /> <span>App rodando{p.app.card !== "main" ? ` (${p.app.card})` : " (main)"}:</span>
+              <a href={p.app.url} target="_blank" rel="noreferrer" className="mono">{p.app.url}</a>
+              <button className="btn ghost sm" onClick={async () => setP(await api<Projeto>(`/api/projetos/${p.slug}/app/parar`, {}))}>Parar</button>
+            </div>
+          )}
+          <ChatInput text={text} setText={setText} busy={busy} err={err} send={send} cats={team} placeholder={busy ? `${target?.nick ?? "o gato"} está pensando…` : "Fale com o líder, ou com um gato usando @ (ex: @pipoca como está?)"} />
         </section>
 
         <section className="plan-col">
@@ -103,18 +117,57 @@ function AutoScroll({ dep }: { dep: number }) {
   return <div ref={ref} />;
 }
 
-function Msg({ m, lider }: { m: Fala; lider?: Agente }) {
+function Linkify({ text }: { text: string }) {
+  const parts = text.replace(/\*\*(.+?)\*\*/g, "$1").split(/(https?:\/\/[^\s)]+)/g);
+  return <pre>{parts.map((x, i) => (/^https?:\/\//.test(x) ? <a key={i} href={x} target="_blank" rel="noreferrer">{x}</a> : x))}</pre>;
+}
+
+function Msg({ m, cat, isLeader }: { m: Fala; cat?: Agente; isLeader: boolean }) {
   const mine = m.quem === "voce";
   const acoes = (m.acoes ?? []).filter((a) => !a.resultado.startsWith("ERRO"));
   return (
-    <div className={`talk ${mine ? "right" : ""}`}>
-      {!mine && <AgentCat a={lider} size={44} mood="talk" />}
+    <div className={`talk ${mine ? "right" : ""} ${!mine && !isLeader ? "team" : ""}`}>
+      {!mine && <AgentCat a={cat} size={44} mood={m.pergunta === "tentar" ? "sad" : m.url ? "happy" : "talk"} />}
       <div className="col">
-        <span className="who">{mine ? "Você" : lider?.nick}</span>
-        <div className="bubble"><pre>{m.texto.replace(/\*\*(.+?)\*\*/g, "$1")}</pre></div>
-        {acoes.length > 0 && <details className="did"><summary>anotou {acoes.length} {acoes.length === 1 ? "mudança" : "mudanças"} no projeto</summary>{acoes.map((a, i) => <span key={i} className="tag line">{a.resultado}</span>)}</details>}
+        <span className="who">{mine ? (m.para ? `Você → ${m.para}` : "Você") : cat?.nick ?? m.quem}{m.card && <span className="tag mono">{m.card}</span>}{!mine && !isLeader && cat && <span className="faint"> · {cat.especialidade}</span>}</span>
+        <div className="bubble"><Linkify text={m.texto} /></div>
+        {acoes.length > 0 && <details className="did"><summary>{isLeader ? `anotou ${acoes.length} ${acoes.length === 1 ? "mudança" : "mudanças"} no projeto` : `fez ${acoes.length} ${acoes.length === 1 ? "ação" : "ações"}`}</summary>{acoes.map((a, i) => <span key={i} className="tag line">{a.resultado}</span>)}</details>}
       </div>
     </div>
+  );
+}
+
+function QuickReplies({ m, nick, onSend, onFill }: { m: Fala; nick: string; onSend: (t: string) => void; onFill: (t: string) => void }) {
+  const at = "@" + nick.toLowerCase() + " ";
+  const opts: [string, () => void][] =
+    m.pergunta === "rodar_local" ? [["Sim, roda local", () => onSend("sim, roda local")], ["Não precisa, pode aprovar", () => onSend(at + "não precisa rodar, pode aprovar")], ["Quero mudar algo", () => onFill(at)]]
+    : m.pergunta === "validar" ? [["Aprova", () => onSend(at + "aprova")], ["Quero mudar algo", () => onFill(at)]]
+    : m.pergunta === "tentar" ? [["Sim, tenta de novo", () => onSend("sim, tenta de novo")], ["Tenta com uma orientação", () => onFill(at + "tenta de novo, mas ")]]
+    : [["Sim", () => onSend("sim")], ["Não", () => onSend("não")]];
+  return <div className="quick">{opts.map(([label, fn]) => <button key={label} className="chip" onClick={fn}>{label}</button>)}</div>;
+}
+
+function ChatInput({ text, setText, busy, err, send, cats, placeholder }: { text: string; setText: (t: string) => void; busy: boolean; err: string | null; send: (t: string) => void; cats: Agente[]; placeholder: string }) {
+  const m = text.match(/@([\wÀ-ÿ-]*)$/);
+  const q = m ? m[1].toLowerCase() : null;
+  const sugg = q === null ? [] : cats.filter((a) => a.nick.toLowerCase().startsWith(q) || a.name.startsWith(q)).slice(0, 6);
+  const pick = (a: Agente) => setText(text.replace(/@([\wÀ-ÿ-]*)$/, "@" + a.nick.toLowerCase() + " "));
+  return (
+    <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(text); }}>
+      {err && <div className="msg err">{err}</div>}
+      {sugg.length > 0 && (
+        <div className="mentions">{sugg.map((a) => (
+          <button type="button" key={a.name} className="mention" onMouseDown={(e) => { e.preventDefault(); pick(a); }}>
+            <AgentCat a={a} size={24} /><b>{a.nick}</b><span className="faint">{a.papel === "lider" ? "líder" : a.especialidade}</span>
+          </button>))}</div>
+      )}
+      <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder}
+        onKeyDown={(e) => {
+          if (sugg.length && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) { e.preventDefault(); pick(sugg[0]); return; }
+          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); }
+        }} />
+      <button className="btn" disabled={busy || !text.trim()}>Enviar</button>
+    </form>
   );
 }
 

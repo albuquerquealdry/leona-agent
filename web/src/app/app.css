@@ -139,3 +139,15 @@ textarea.prose{font-family:var(--sans);font-size:.92rem}
 .step-body pre.note{white-space:pre-wrap;font-family:var(--sans);font-size:.84rem}
 .t-fim .ttl{font-weight:700}
 .cursor{padding:2px 12px 2px 64px;animation:blink 1s steps(1) infinite;color:var(--strong)}
+
+/* chat com o time */
+.talk.team .bubble{border-style:dashed}
+.who .tag{margin-left:6px;font-size:.68rem}
+.bubble a{color:var(--strong);text-decoration:underline;text-underline-offset:2px;word-break:break-all}
+.quick{display:flex;flex-wrap:wrap;gap:6px;padding-left:56px}
+.chat-input{position:relative}
+.mentions{position:absolute;left:16px;bottom:calc(100% - 6px);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:4px;display:flex;flex-direction:column;min-width:240px;box-shadow:0 6px 20px color-mix(in srgb,var(--ink) 14%,transparent);z-index:5}
+.mention{all:unset;display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer;font-size:.88rem}
+.mention:hover,.mention:first-child{background:var(--hover)}.mention .faint{margin-left:auto;font-size:.76rem}
+.app-strip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 16px;border-top:1px solid var(--line);font-size:.86rem;background:var(--side)}
+.app-strip a{color:var(--strong)}.app-strip .btn{margin-left:auto}

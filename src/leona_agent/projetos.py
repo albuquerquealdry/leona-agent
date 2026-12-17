@@ -29,7 +29,7 @@ def _dir():
 
 
 def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
+    return datetime.now().isoformat(timespec="milliseconds")
 
 
 def slugify(text: str) -> str:
