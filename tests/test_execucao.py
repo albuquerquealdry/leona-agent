@@ -144,3 +144,17 @@ def test_timeline_pairs_actions_with_output(tmp_path):
     assert t[0]["tipo"] == "terminal" and t[0]["saida"] == "1 failed" and t[0]["erro"] and t[0]["pensamento"] == "Rodar os testes"
     assert t[1] == {**t[1], "tipo": "criar", "caminho": "app.py", "codigo": "x=1", "titulo": "Criou app.py"}
     assert t[2]["tipo"] == "erro" and "limite de uso" in t[2]["titulo"]
+
+
+def test_untracked_leftovers_on_main_are_cleaned_but_tracked_changes_block(team, monkeypatch):
+    p = _ready_project(team)
+    monkeypatch.setattr(E, "run_card", fake_run({"app.py": "1"}))
+    repo = E.prepare_repo(p)
+    (repo / "gerado").mkdir()
+    (repo / "gerado" / "build.txt").write_text("lixo de build")
+    E.start(p["slug"], background=False)          # não trava: o lixo some
+    assert not (repo / "gerado").exists()
+    E.back_to_queue(p["slug"], "C1")
+    (repo / "AGENTS.md").write_text("mexido à mão")
+    with pytest.raises(ValueError, match="versionados alterados"):
+        E.start(p["slug"], background=False)

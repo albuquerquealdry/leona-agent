@@ -23,6 +23,7 @@ from .config import DATA_DIR
 PROJECTS_DIR = Path(os.environ.get("LEONA_PROJECTS_DIR") or Path.home() / "leona-projects")
 ACTIVE = ("fazendo", "revisar", "feito")     # card nesses estados não pode mais ser editado no plano
 GITIGNORE = "\n".join([".venv/", "venv/", "node_modules/", "__pycache__/", "*.pyc", ".pytest_cache/", "dist/", "build/",
+                       ".next/", "out/", ".npm/", ".cache/", "coverage/", "*.tsbuildinfo", "next-env.d.ts", "*.db",
                        ".env", ".env.*", ".DS_Store", ".openhands/", "*.log"]) + "\n"
 _lock = threading.RLock()
 _running: dict[str, str] = {}               # slug -> card que está rodando agora
@@ -132,10 +133,15 @@ def prepare_repo(p: dict) -> Path:
 
 
 def _clean_main(repo: Path) -> None:
+    """Deixa a main limpa para o próximo card. Arquivo versionado alterado = mudança de verdade, quem resolve é o dono.
+    Lixo não versionado (saída de build/cache que um card gerou e a .gitignore da main ainda não cobre) é apagado;
+    o que a main ignora (node_modules, .venv) fica, para o próximo card não reinstalar tudo."""
     if _git(repo, "branch", "--show-current") != "main":
         _git(repo, "checkout", "-q", "-f", "main")
+    if _git(repo, "status", "--porcelain", "--untracked-files=no"):
+        raise ValueError(f"há arquivos versionados alterados na main de {repo} (git status mostra quais); resolva antes de executar um card")
     if _git(repo, "status", "--porcelain"):
-        raise ValueError(f"há mudanças não salvas na main de {repo}; resolva antes de executar um card")
+        _git(repo, "clean", "-fdq")
 
 
 def _drop_branch(repo: Path, branch: str) -> None:
