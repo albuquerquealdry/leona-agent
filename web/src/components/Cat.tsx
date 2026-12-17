@@ -15,9 +15,6 @@ export const ACCESSORY_LABEL: Record<Accessory, string> = {
   none: "nenhum", glasses: "óculos", headphones: "fones", magnifier: "lupa", monocle: "monóculo",
   hat: "chapéu", bow: "gravata", scarf: "cachecol", bell: "guizo", star: "estrela",
 };
-export const TESTER_CAT: CatSpec = { shape: "box", pattern: "none", accessory: "magnifier" };
-export const GUARDIAN_CAT: CatSpec = { shape: "box", pattern: "patch", accessory: "star" };
-export const SANDBOX_CAT: CatSpec = { shape: "round", pattern: "none", accessory: "hat" };
 
 type Geo = {
   behind: string[];            // atrás do corpo (cauda, orelhas, pernas)

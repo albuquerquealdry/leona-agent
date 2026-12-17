@@ -3,93 +3,68 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, useApi, usd } from "@/lib/api";
-import type { Agent, Office } from "@/lib/types";
-import { OfficeCat, byName } from "@/components/office/OfficeCat";
-import { CatDrawer } from "@/components/office/CatDrawer";
-import { Approvals } from "@/components/Approvals";
+import type { Agente, Projeto, ProjetoItem } from "@/lib/types";
+import { AgentCat, byName } from "@/components/AgentCat";
+import { Steps } from "@/components/Steps";
 
-const EXAMPLES = ["Adicionar uma página /admin que lista as mensagens recebidas", "Criar um app de lista de compras", "Mostrar o frete pelo CEP na página do produto"];
-
-export default function Escritorio() {
+export default function Projetos() {
   const router = useRouter();
-  const o = useApi<Office>("/api/office", 5000);
-  const [text, setText] = useState(""), [project, setProject] = useState(""), [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null), [open, setOpen] = useState<string | null>(null);
-  const cards = byName(o.data?.team ?? []);
-  const agents = useApi<Agent[]>("/api/agents").data ?? [];
-  const agentMap = Object.fromEntries(agents.map((a) => [a.name, a]));
+  const list = useApi<ProjetoItem[]>("/api/projetos");
+  const ag = useApi<Agente[]>("/api/agentes");
+  const cats = byName(ag.data);
+  const lideres = (ag.data ?? []).filter((a) => a.papel === "lider");
+  const time = (ag.data ?? []).filter((a) => a.papel === "time");
+  const [nome, setNome] = useState(""), [lider, setLider] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
+  const chosen = lider || lideres[0]?.name || "";
 
-  const delegate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true); setErr(null);
-    try {
-      const r = await api<{ id: number }>("/api/delegate", { text, project });
-      router.push(`/sala/?id=${r.id}`);
-    } catch (e2) { setErr((e2 as Error).message); setBusy(false); }
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    try { const p = await api<Projeto>("/api/projetos", { nome, lider: chosen }); router.push(`/projeto/?p=${p.slug}`); }
+    catch (e2) { setErr((e2 as Error).message); setBusy(false); }
   };
 
-  const team = (o.data?.team ?? []).slice().sort((a, b) => Number(!!b.busy) - Number(!!a.busy) || Number(a.nick === a.name) - Number(b.nick === b.name));
-
   return (
-    <div className="page of-page">
+    <div className="page">
       <header className="page-head">
-        <span className="of-eyebrow">Escritório dos gatos{o.data ? ` · hoje ${usd(o.data.spend_today)}` : ""}</span>
-        <h1>O que o time faz agora?</h1>
+        <h1>Projetos</h1>
+        <p className="lead">Comece um projeto conversando com um líder. Ele entende a ideia, divide em partes, vê quem do time cuida de cada uma e monta os cards prontos para executar.</p>
       </header>
 
-      <form className="of-ask" onSubmit={delegate}>
-        <label htmlFor="of-task" className="muted" style={{ fontSize: ".86rem" }}>Uma tarefa, uma feature ou algo novo. O gerente abre a sala e chama quem precisa.</label>
-        <textarea id="of-task" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="ex: página de contato com formulário e uma API que guarda as mensagens"
-          onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) delegate(e as unknown as React.FormEvent); }} />
-        <div className="of-ask-row">
-          <select id="of-proj" aria-label="projeto" value={project} onChange={(e) => setProject(e.target.value)}>
-            <option value="">o gerente escolhe o projeto</option>
-            {(o.data?.projects ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
-            <option value="novo">criar um projeto novo</option>
-          </select>
-          <span className="muted" style={{ fontSize: ".82rem" }}>Você aprova a entrega.</span>
-          <button className="btn" disabled={busy || text.trim().length < 4}>{busy ? "Abrindo a sala…" : "Delegar"}</button>
-        </div>
-        {err && <div className="msg err">{err}</div>}
-      </form>
-      <div className="of-chips">{EXAMPLES.map((t) => <button key={t} type="button" className="of-chip" onClick={() => setText(t)}>{t}</button>)}</div>
+      {ag.data && lideres.length === 0 ? (
+        <div className="callout"><span className="ic">i</span><span>Você ainda não tem um gato líder. <Link href="/gatos/?novo=lider">Crie um líder</Link> para começar.</span></div>
+      ) : (
+        <form className="card new-proj" onSubmit={create}>
+          <div className="row">
+            <label className="field">Nome do projeto (pode deixar o líder sugerir)<input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="ex: Agenda de contatos" /></label>
+            <label className="field fit" style={{ minWidth: 220 }}>Quem conduz
+              <select value={chosen} onChange={(e) => setLider(e.target.value)}>{lideres.map((l) => <option key={l.name} value={l.name}>{l.nick} · líder</option>)}</select>
+            </label>
+            <button className="btn fit" disabled={busy || !chosen}>{busy ? "Abrindo…" : "Começar conversa"}</button>
+          </div>
+          <div className="team-strip">
+            <span className="muted">Time disponível para o líder:</span>
+            {time.length ? time.map((a) => <span key={a.name} className="team-chip" title={a.role}><AgentCat a={a} size={26} />{a.nick}<span className="faint">{a.especialidade}</span></span>)
+              : <span className="muted">ninguém ainda. <Link href="/gatos/?novo=time">Criar um gato</Link></span>}
+          </div>
+          {err && <div className="msg err">{err}</div>}
+        </form>
+      )}
 
-      <Approvals agents={agentMap} />
-
-      <section className="of-section">
-        <div className="of-section-head"><h2>Salas</h2><span className="muted">{o.data ? `${o.data.rooms.length} recentes` : ""}</span>
-          <Link href="/historico/" className="muted" style={{ marginLeft: "auto", fontSize: ".86rem" }}>histórico completo</Link></div>
-        {o.error && <div className="callout"><span className="ic">!</span><span>{o.error}</span></div>}
-        <div className="of-rooms">
-          {(o.data?.rooms ?? []).map((r) => (
-            <Link key={r.id} href={`/sala/?id=${r.id}`} className={`of-room tone-${r.tone}`}>
-              <div className="of-room-cats">{r.people.filter((p) => cards[p] && !cards[p].system).slice(0, 7).map((p) => (
-                <OfficeCat key={p} card={cards[p]} size={40} mood={r.speaking === p ? "talk" : r.tone === "ready" || r.tone === "done" ? "happy" : r.tone === "stop" ? "sad" : "idle"} className={r.speaking === p ? "alive" : ""} />))}
-              </div>
-              <div><b className="of-room-title">{r.title}</b><div className="muted" style={{ fontSize: ".84rem" }}>{r.project || "leona-agent"} · #{r.id}</div></div>
-              <div className="of-bar"><i style={{ width: `${r.progress}%` }} /></div>
-              <div className="of-room-meta"><span className={`of-pill tone-${r.tone}`}><span className="of-dot" />{r.status_label}</span><span>{usd(r.cost)}</span></div>
-            </Link>
-          ))}
-          {o.data && o.data.rooms.length === 0 && <div className="card empty"><p style={{ margin: 0 }}>Nenhuma sala aberta. Delegue alguma coisa aí em cima.</p></div>}
-        </div>
+      <section className="stack">
+        {list.error && <div className="callout"><span className="ic">!</span><span>{list.error}</span></div>}
+        {(list.data ?? []).map((p) => (
+          <Link key={p.slug} href={`/projeto/?p=${p.slug}`} className="proj-row">
+            <AgentCat a={cats[p.lider]} size={40} />
+            <div className="proj-main">
+              <b>{p.nome}</b>
+              <span className="muted">{p.objetivo || "ainda entendendo a ideia"}</span>
+            </div>
+            <Steps etapa={p.etapa} />
+            <span className="proj-meta">{p.segmentos} segmentos · {p.cards} cards · {usd(p.custo)}</span>
+          </Link>
+        ))}
+        {list.data?.length === 0 && <p className="muted">Nenhum projeto ainda.</p>}
       </section>
-
-      <section className="of-section">
-        <div className="of-section-head"><h2>O time</h2><span className="muted">cada gato tem personalidade, memória e um computador próprio</span></div>
-        <div className="of-team">
-          {team.map((c) => (
-            <button key={c.name} type="button" className="of-desk" onClick={() => setOpen(c.name)}>
-              <OfficeCat card={c} size={68} mood={c.busy ? "think" : "idle"} className={c.busy ? "alive" : ""} />
-              <span className="of-desk-line" />
-              <b>{c.nick}</b>
-              <span className="of-desk-role">{c.role || "sem descrição"}</span>
-              <span className={`of-pill ${c.busy ? "tone-live" : ""}`}><span className="of-dot" />{c.busy ? "numa sala" : "livre"}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-      {open && <CatDrawer name={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }

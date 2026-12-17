@@ -23,3 +23,4 @@ GATEWAY_KEY = os.environ.get("LEONA_GATEWAY_KEY") or os.environ.get("LITELLM_MAS
 LANGFUSE_URL = os.environ.get("LEONA_LANGFUSE_URL", f"http://localhost:{os.environ.get('LANGFUSE_PORT', '3100')}")
 AGENTS_DIR = ROOT / "agents"
 RUNS_DIR = ROOT / "runs"
+DATA_DIR = Path(os.environ.get("LEONA_DATA_DIR") or ROOT / "dados")   # projetos e conversas (ignorado pelo git)

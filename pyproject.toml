@@ -1,10 +1,9 @@
 [project]
 name = "leona-agent"
-version = "0.2.0"
-description = "Agentes que conversam entre si, definidos em arquivos, falando só com o gateway LiteLLM"
+version = "0.3.0"
+description = "Gatos (agentes de IA) que planejam projetos com o dono, falando só com o gateway LiteLLM"
 requires-python = ">=3.12"
 dependencies = [
-    "langgraph==1.0.4",
     "openai==2.8.1",
     "pyyaml==6.0.3",
     "requests==2.32.5",

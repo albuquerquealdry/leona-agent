@@ -1,9 +1,0 @@
-# Definição de pronto: o que o Guardião confere SOZINHO (sem modelo) antes do trabalho seguir.
-# true liga a checagem; números são limites. O `diretrizes.yaml` na raiz de um projeto sobrescreve estes valores.
-definicao_de_pronto:
-  testes_passando: true          # a suíte de testes passou nesta rodada
-  readme: true                   # existe README.md com conteúdo na raiz
-  sem_segredos: true             # nenhuma chave, token ou senha nas linhas adicionadas
-  teste_para_codigo_novo: true   # se mudou código fora de tests/, também mudou algum teste
-  changelog: false               # se mudou código, atualizou o CHANGELOG.md
-  max_linhas_alteradas: 1200     # mudanças grandes demais devem ser quebradas em tarefas menores
