@@ -141,3 +141,70 @@ def cleanup_orphans() -> int:
     if ids:
         subprocess.run(["docker", "rm", "-f", *ids], capture_output=True)
     return len(ids)
+
+
+_ANSI = __import__("re").compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _clip(text, n: int) -> str:
+    text = _ANSI.sub("", str(text or "")).replace("\r", "")
+    return text if len(text) <= n else text[:n] + f"\n… (+{len(text) - n} caracteres)"
+
+
+def _obs_text(o: dict) -> str:
+    content = o.get("content")
+    if isinstance(content, list):
+        return "\n".join(str(c.get("text", "")) for c in content if isinstance(c, dict))
+    return str(content or "")
+
+
+def _thought(e: dict) -> str:
+    raw = str(e.get("reasoning_content") or "").strip()
+    if not raw:
+        th = e.get("thought")
+        raw = " ".join(t.get("text", "") for t in th if isinstance(t, dict)) if isinstance(th, list) else str(th or "")
+    return _clip(raw.replace("**", "").strip(), 900)
+
+
+def timeline(log_path: Path) -> list[dict]:
+    """O trabalho do OpenHands passo a passo, para o painel mostrar como um computador:
+    o que pensou, o comando e a saída, o arquivo e o código que escreveu."""
+    events = read_events(log_path)
+    obs = {e.get("action_id"): e.get("observation") for e in events
+           if e.get("kind") == "ObservationEvent" and isinstance(e.get("observation"), dict)}
+    out = []
+    for e in events:
+        if e.get("kind") == "ConversationErrorEvent" or (e.get("source") == "environment" and str(e.get("code", "")).endswith("Error")):
+            out.append({"t": e.get("timestamp"), "tipo": "erro", "titulo": explain_error(e), "erro": True})
+            continue
+        a = e.get("action") if isinstance(e.get("action"), dict) else None
+        if not a:
+            continue
+        kind, o = a.get("kind"), obs.get(e.get("id")) or {}
+        step = {"t": e.get("timestamp"), "titulo": str(e.get("summary") or "")[:160], "pensamento": _thought(e), "erro": bool(o.get("is_error"))}
+        if kind == "TerminalAction":
+            step.update(tipo="terminal", comando=_clip(a.get("command"), 2000), saida=_clip(_obs_text(o), 4000), codigo_saida=o.get("exit_code"))
+            if o.get("exit_code") not in (None, 0, -1):
+                step["erro"] = True
+        elif kind == "FileEditorAction":
+            path = str(a.get("path") or "").removeprefix("/workspace/")
+            cmd = a.get("command")
+            step.update(caminho=path, tipo={"view": "ler", "create": "criar"}.get(cmd, "editar"))
+            if cmd == "create":
+                step["codigo"] = _clip(a.get("file_text"), 6000)
+            elif cmd in ("str_replace", "insert"):
+                step["antes"] = _clip(a.get("old_str"), 3000)
+                step["codigo"] = _clip(a.get("new_str"), 4000)
+            if step["erro"]:
+                step["saida"] = _clip(_obs_text(o), 1500)
+        elif kind == "ThinkAction":
+            step.update(tipo="pensar", nota=_clip(a.get("thought"), 3000))
+        elif kind == "FinishAction":
+            step.update(tipo="fim", titulo="Terminou", nota=_clip(a.get("message"), 3000))
+        else:
+            step.update(tipo="outro", titulo=step["titulo"] or str(kind))
+        step["titulo"] = step["titulo"] or {"terminal": "Rodou um comando", "ler": f"Leu {step.get('caminho')}",
+                                            "criar": f"Criou {step.get('caminho')}", "editar": f"Editou {step.get('caminho')}",
+                                            "pensar": "Pensou"}.get(step["tipo"], "")
+        out.append(step)
+    return out

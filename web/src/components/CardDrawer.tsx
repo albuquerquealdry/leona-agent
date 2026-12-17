@@ -4,13 +4,14 @@ import { api } from "@/lib/api";
 import type { Agente, Card, ExecCard, Projeto } from "@/lib/types";
 import { EXEC } from "@/lib/labels";
 import { AgentCat } from "./AgentCat";
+import { Computer } from "./Computer";
 
 /** Um card por inteiro: o que pedir, critérios, e a execução (ao vivo, o que mudou, aprovar/ajustar). */
 export function CardDrawer({ p, c, cat, onClose, onChange }: { p: Projeto; c: Card; cat?: Agente; onClose: () => void; onChange: (p: Projeto) => void }) {
   const ex: ExecCard = p.execucao.cards[c.id] ?? { status: c.status };
   const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
   const [fb, setFb] = useState(""), [showFb, setShowFb] = useState(false);
-  const [diff, setDiff] = useState<string | null>(null), [log, setLog] = useState<string | null>(null);
+  const [diff, setDiff] = useState<string | null>(null), [log, setLog] = useState<string | null>(null), [replay, setReplay] = useState(false);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -64,8 +65,7 @@ export function CardDrawer({ p, c, cat, onClose, onChange }: { p: Projeto; c: Ca
         {ex.status === "fazendo" && (
           <div className="exec-box">
             <b><span className="dot spin" /> {cat?.nick} está trabalhando{ex.tentativa && ex.tentativa > 1 ? ` (tentativa ${ex.tentativa})` : ""} · <Elapsed from={ex.inicio} /></b>
-            <span className="muted">O OpenHands leva uns 45 s para ligar. As ações aparecem aqui:</span>
-            <ol className="live">{(ex.ao_vivo ?? []).map((a, i) => <li key={i}>{a}</li>)}{!ex.ao_vivo?.length && <li className="faint">ligando o computador…</li>}</ol>
+            <Computer slug={p.slug} card={c.id} live nick={cat?.nick ?? c.responsavel} />
           </div>
         )}
 
@@ -77,9 +77,11 @@ export function CardDrawer({ p, c, cat, onClose, onChange }: { p: Projeto; c: Ca
               <ul className="files">{ex.arquivos.map((f) => <li key={f.arquivo}><span className="mono faint">{f.status === "A" ? "novo" : f.status === "D" ? "apagado" : "mudou"}</span> {f.arquivo}</li>)}</ul></>}
             <div className="actions">
               {ex.status !== "falhou" && <button className="btn ghost sm" onClick={() => (diff ? setDiff(null) : load("diff"))}>{diff ? "Esconder mudanças" : "Ver mudanças"}</button>}
-              <button className="btn ghost sm" onClick={() => (log ? setLog(null) : load("log"))}>{log ? "Esconder log" : "Log do OpenHands"}</button>
+              <button className="btn ghost sm" onClick={() => setReplay(!replay)}>{replay ? "Esconder o passo a passo" : "Ver o trabalho passo a passo"}</button>
+              <button className="btn ghost sm" onClick={() => (log ? setLog(null) : load("log"))}>{log ? "Esconder log" : "Log bruto"}</button>
               {!!ex.custo && <span className="faint" style={{ fontSize: ".8rem" }}>US$ {ex.custo.toFixed(4)}</span>}
             </div>
+            {replay && <Computer slug={p.slug} card={c.id} live={false} nick={cat?.nick ?? c.responsavel} tentativa={ex.tentativa} />}
             {diff && <Diff text={diff} />}
             {log && <pre className="log">{log}</pre>}
             {ex.status === "revisar" && (

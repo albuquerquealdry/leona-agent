@@ -94,7 +94,7 @@ textarea.prose{font-family:var(--sans);font-size:.92rem}
 
 /* card aberto */
 .drawer-bg{position:fixed;inset:0;background:color-mix(in srgb,var(--ink) 18%,transparent);z-index:20}
-.drawer{position:fixed;top:0;right:0;bottom:0;width:min(640px,100vw);background:var(--bg);border-left:1px solid var(--line);z-index:21;overflow-y:auto;padding:20px 26px 40px;display:flex;flex-direction:column;gap:10px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(780px,100vw);background:var(--bg);border-left:1px solid var(--line);z-index:21;overflow-y:auto;padding:20px 26px 40px;display:flex;flex-direction:column;gap:10px}
 .drawer h2{margin:0;font-size:1.3rem}
 .drawer-top{display:flex;gap:8px;align-items:center}
 .drawer .size{font:600 .72rem var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px}
@@ -114,3 +114,28 @@ textarea.prose{font-family:var(--sans);font-size:.92rem}
 .fb{display:flex;flex-direction:column;gap:8px;width:100%;align-items:flex-start}
 .hist{font-size:.86rem}.hist summary{cursor:pointer;color:var(--muted)}
 .hist-item{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-bottom:1px solid var(--line)}
+
+/* computador do gato (OpenHands trabalhando) */
+.computer{width:100%;border:1.5px solid var(--ink);border-radius:10px;overflow:hidden;background:var(--bg)}
+.computer-bar{display:flex;align-items:center;gap:10px;padding:7px 12px;border-bottom:1px solid var(--line);font-size:.8rem;color:var(--muted);background:var(--side)}
+.computer-bar .grow{flex:1}.lights{display:flex;gap:5px}.lights i{width:9px;height:9px;border-radius:50%;border:1.3px solid var(--muted)}
+.rec{display:inline-flex;align-items:center;gap:6px;color:var(--strong);font-weight:600}
+.screen{max-height:56vh;min-height:220px;overflow-y:auto;padding:8px 0;font-size:.84rem}
+.step{padding:4px 12px;border-left:3px solid transparent}
+.step.now{border-left-color:var(--strong);background:var(--soft)}
+.step-head{all:unset;box-sizing:border-box;display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:8px;align-items:baseline;width:100%;cursor:pointer;padding:2px 0}
+.step-head:focus-visible{outline:2px solid var(--muted)}
+.ico{font:600 .7rem var(--mono);color:var(--muted);text-transform:uppercase;text-align:right}
+.t-terminal .ico{font-size:.86rem;color:var(--strong)}
+.ttl{color:var(--text);overflow-wrap:anywhere}.ttl .path{font:.78rem var(--mono);color:var(--muted)}
+.when{font:.72rem var(--mono);color:var(--faint)}
+.err{font:600 .72rem var(--mono);border:1px solid var(--strong);border-radius:4px;padding:0 5px;color:var(--strong)}
+.step.bad .ttl{text-decoration:underline wavy var(--faint);text-underline-offset:3px}
+.cmd{margin:2px 0 2px 52px;font:.78rem var(--mono);color:var(--strong);white-space:pre-wrap;overflow-wrap:anywhere}
+.step-body{margin:4px 0 8px 52px;display:flex;flex-direction:column;gap:6px}
+.thought{margin:0;font-style:italic;color:var(--muted);font-size:.82rem;white-space:pre-wrap}
+.step-body pre{margin:0;max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:.74rem/1.5 var(--mono);white-space:pre;background:var(--side)}
+.step-body pre.del{color:var(--faint);text-decoration:line-through}
+.step-body pre.note{white-space:pre-wrap;font-family:var(--sans);font-size:.84rem}
+.t-fim .ttl{font-weight:700}
+.cursor{padding:2px 12px 2px 64px;animation:blink 1s steps(1) infinite;color:var(--strong)}

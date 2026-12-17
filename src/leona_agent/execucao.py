@@ -317,6 +317,15 @@ def log_tail(slug: str, card_id: str, limit: int = 60_000) -> str:
         return ""
 
 
+def activity(slug: str, card_id: str, tentativa: int | None = None) -> dict:
+    """Passo a passo do OpenHands numa tentativa do card (a atual, se não disser qual)."""
+    s = state(slug).get(card_id, {})
+    n = tentativa or s.get("tentativa") or 0
+    log = DATA_DIR / "execucoes" / slug / f"{card_id}-{int(n)}.log"
+    return {"tentativa": n, "status": s.get("status"), "inicio": s.get("inicio"),
+            "passos": openhands.timeline(log) if n and log.exists() else []}
+
+
 def recover() -> None:
     """O painel reiniciou: cards que estavam 'fazendo' viram 'falhou' e os containers que sobraram são derrubados."""
     openhands.cleanup_orphans()

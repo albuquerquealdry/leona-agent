@@ -122,6 +122,10 @@ def make_handler(port: int):
                 return self._run(projetos.list_all)
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)", route):
                 return self._run(lambda: project_view(projetos.load(m[1])))
+            if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/cards/(C\d+)/atividade", route):
+                from urllib.parse import parse_qs
+                t = parse_qs(self.path.partition("?")[2]).get("t", [""])[0]
+                return self._run(lambda: execucao.activity(m[1], m[2], int(t) if t.isdigit() else None))
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/cards/(C\d+)/(diff|log)", route):
                 def text():
                     fn = execucao.diff if m[3] == "diff" else execucao.log_tail

@@ -127,3 +127,20 @@ def test_docker_argv_never_carries_key_value(team, monkeypatch):
     argv = openhands.argv(tmp := __import__("pathlib").Path("/tmp/x"), "n", a, env, "tarefa")
     assert "sk-segredo" not in " ".join(argv) and "LLM_API_KEY" in argv
     assert "--cap-drop" in argv and "leona-agentes" in argv and f"{tmp.resolve()}:/workspace" in argv
+
+
+def test_timeline_pairs_actions_with_output(tmp_path):
+    import json
+    log = tmp_path / "l.log"
+    ev = [
+        {"id": "a1", "kind": "ActionEvent", "timestamp": "t1", "summary": "Run tests", "reasoning_content": "**Rodar** os testes",
+         "action": {"kind": "TerminalAction", "command": "pytest -q"}},
+        {"kind": "ObservationEvent", "action_id": "a1", "observation": {"content": [{"type": "text", "text": "\x1b[?2004l1 failed"}], "exit_code": 1}},
+        {"id": "a2", "kind": "ActionEvent", "timestamp": "t2", "summary": "", "action": {"kind": "FileEditorAction", "command": "create", "path": "/workspace/app.py", "file_text": "x=1"}},
+        {"kind": "ConversationErrorEvent", "timestamp": "t3", "code": "LLMRateLimitError", "detail": "429"},
+    ]
+    log.write_text("\n".join(json.dumps(e) for e in ev))
+    t = openhands.timeline(log)
+    assert t[0]["tipo"] == "terminal" and t[0]["saida"] == "1 failed" and t[0]["erro"] and t[0]["pensamento"] == "Rodar os testes"
+    assert t[1] == {**t[1], "tipo": "criar", "caminho": "app.py", "codigo": "x=1", "titulo": "Criou app.py"}
+    assert t[2]["tipo"] == "erro" and "limite de uso" in t[2]["titulo"]
