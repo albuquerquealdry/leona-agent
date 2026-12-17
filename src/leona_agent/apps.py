@@ -18,6 +18,7 @@ from .config import DATA_DIR
 
 LABEL = "leona.app=1"
 WAIT = 240          # instalar dependências do npm pode levar um tempo
+STARTING: dict[str, str] = {}   # slug -> card enquanto instala/sobe (a porta já existe, mas ainda não responde)
 
 
 def _name(slug: str) -> str:
@@ -97,6 +98,14 @@ def up(slug: str, repo: Path, ref: str, card: str) -> dict:
     """Sobe o app do `ref` (branch do card ou main). Devolve {ok, url, como, detalhe}."""
     openhands.check()
     stop(slug)
+    STARTING[slug] = card
+    try:
+        return _up(slug, repo, ref, card)
+    finally:
+        STARTING.pop(slug, None)
+
+
+def _up(slug: str, repo: Path, ref: str, card: str) -> dict:
     folder = DATA_DIR / "apps" / f"{slug}-{card}"
     _export(repo, ref, folder)
     cmd, inner, how = plan(folder)
@@ -105,7 +114,7 @@ def up(slug: str, repo: Path, ref: str, card: str) -> dict:
         "docker", "run", "-d", "--name", name, "--init", "--label", LABEL, "--label", f"leona.project={slug}",
         "--label", f"leona.card={card}", "-p", f"127.0.0.1:{port}:{inner}",
         "-v", f"{folder.resolve()}:/app", "-w", "/app", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-        "--memory", "1g", "--cpus", "1.5", "--pids-limit", "256", "--tmpfs", "/home/agente:rw,uid=1000,gid=1000,size=512m",
+        "--memory", "2g", "--cpus", "1.5", "--pids-limit", "256", "--tmpfs", "/home/agente:rw,uid=1000,gid=1000,size=512m",
         "-e", "HOME=/home/agente", "-e", "npm_config_cache=/home/agente/.npm", "-e", "NEXT_TELEMETRY_DISABLED=1",
         openhands.IMAGE, "sh", "-c", cmd], capture_output=True, text=True)
     if r.returncode != 0:
@@ -123,6 +132,8 @@ def status(slug: str) -> dict | None:
     r = subprocess.run(["docker", "ps", "--filter", f"name=^{_name(slug)}$", "--format", '{{.Label "leona.card"}}|{{.Ports}}'],
                        capture_output=True, text=True)
     line = r.stdout.strip()
+    if slug in STARTING:
+        return {"card": STARTING[slug], "url": None, "subindo": True}
     if not line:
         return None
     card, ports = line.split("|", 1)

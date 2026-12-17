@@ -15,7 +15,7 @@ export type Projeto = {
   slug: string; nome: string; lider: string; etapa: Etapa; criado: string; atualizado: string; custo: number;
   resumo: { problema: string; objetivo: string; publico: string; stack: string; fora_do_escopo: string; notas: string };
   segmentos: Segmento[]; lacunas: { especialidade: string; motivo: string }[]; cards: Card[]; conversa: Fala[];
-  problemas: string[]; ordem: string[]; execucao: Execucao; chat: Fala[]; app: { card: string; url: string | null } | null;
+  problemas: string[]; ordem: string[]; execucao: Execucao; chat: Fala[]; app: { card: string; url: string | null; subindo?: boolean } | null;
 };
 export type ProjetoItem = { slug: string; nome: string; lider: string; etapa: Etapa; atualizado: string; custo: number; segmentos: number; cards: number; objetivo: string };
 

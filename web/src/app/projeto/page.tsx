@@ -93,6 +93,11 @@ export default function ProjetoPage() {
             {!busy && asking && <QuickReplies m={asking} nick={cats[asking.quem]?.nick ?? asking.quem} onSend={send} onFill={setText} />}
             <AutoScroll dep={convo.length + (busy ? 1 : 0)} />
           </div>
+          {p.app?.subindo && (
+            <div className="app-strip">
+              <span className="dot" /> <span>Subindo o app{p.app.card !== "main" ? ` (${p.app.card})` : " (main)"}: instalando dependências, leva de 1 a 3 min. A URL aparece aqui e no chat quando responder.</span>
+            </div>
+          )}
           {p.app?.url && (
             <div className="app-strip">
               <span className="dot fill" /> <span>App rodando{p.app.card !== "main" ? ` (${p.app.card})` : " (main)"}:</span>
