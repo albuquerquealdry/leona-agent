@@ -83,12 +83,17 @@ def test_failure_and_no_changes(team, monkeypatch):
     assert v["cards"]["C1"]["status"] == "falhou" and "não mudou nenhum arquivo" in v["cards"]["C1"]["resultado"]
 
 
-def test_plan_locks_executed_cards(team, monkeypatch):
+def test_plan_locks_running_and_done_cards_but_not_review(team, monkeypatch):
     p = _ready_project(team)
     monkeypatch.setattr(E, "run_card", fake_run({"a.py": "1"}))
     E.start(p["slug"], background=False)
     p = P.load(p["slug"])
-    with pytest.raises(ValueError, match="já está 'revisar'"):
+    # em revisão pode corrigir o card (o próximo passo é pedir ajuste)
+    P.salvar_card(p, team, id="C1", segmento="S1", titulo="API v2", criterios=["novo"], responsavel="biscoito")
+    P.save(p)
+    E.approve(p["slug"], "C1")
+    p = P.load(p["slug"])
+    with pytest.raises(ValueError, match="já está 'feito'"):
         P.salvar_card(p, team, id="C1", segmento="S1", titulo="outro", responsavel="biscoito")
     with pytest.raises(ValueError, match="não pode ser removido"):
         P.remover_card(p, "C1")

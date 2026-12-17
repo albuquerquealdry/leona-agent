@@ -107,14 +107,16 @@ def _existing(items: list[dict], id_: str | None, prefix: str) -> str | None:
 
 
 def _executed(p: dict, card_id: str) -> str | None:
-    """Estado de execução do card (execucao.py grava em <slug>.exec.json); fazendo/revisar/feito trava a edição."""
+    """Estado de execução do card (execucao.py grava em <slug>.exec.json). Fazendo ou feito trava a edição; em revisão
+    ou que falhou pode editar (o próximo passo é pedir ajuste, que refaz o card com o texto novo)."""
     path = DATA_DIR / "projetos" / f"{p['slug']}.exec.json"
     st = json.loads(path.read_text()).get(card_id, {}) if path.exists() else {}
-    return st.get("status") if st.get("status") in ("fazendo", "revisar", "feito") else None
+    return st.get("status") if st.get("status") in ("fazendo", "feito") else None
 
 
 def _reopen(p: dict) -> None:
-    """Mexeu em segmento ou card depois de pronto: volta para revisão."""
+    """Criou ou removeu segmento/card depois de pronto: o plano mudou de forma, volta para revisão.
+    (Corrigir o texto de um segmento ou card que já existe não chama isto: o projeto segue pronto e executando.)"""
     if p["etapa"] == "pronto":
         p["etapa"] = "cards"
         for c in p["cards"]:
@@ -154,7 +156,8 @@ def salvar_segmento(p: dict, team: dict, nome: str, objetivo: str = "", id: str 
         raise ValueError(f"não existe no time: {', '.join(unknown)}. Time: {', '.join(team) or '(vazio)'}")
     new_id = id if id and not any(x["id"] == id for x in p["segmentos"]) else None
     id = _existing(p["segmentos"], id, "S")
-    _reopen(p)
+    if not id:
+        _reopen(p)
     if id:
         s = _find(p["segmentos"], id, "segmento")
         s.update(nome=nome.strip()[:80], objetivo=(objetivo or s["objetivo"]).strip()[:600])
@@ -223,7 +226,8 @@ def salvar_card(p: dict, team: dict, segmento: str, titulo: str, descricao: str 
               "criterios": [str(c).strip()[:300] for c in (criterios or []) if str(c).strip()][:12],
               "responsavel": responsavel, "depende_de": deps, "tamanho": tamanho, "status": "rascunho"}
     before = json.dumps(p["cards"])
-    _reopen(p)
+    if not id:
+        _reopen(p)
     if id and (ex := _executed(p, id)):
         raise ValueError(f"o card {id} já está '{ex}' na execução; crie um card novo para o que mudou")
     if id:

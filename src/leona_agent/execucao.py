@@ -153,6 +153,17 @@ def _clean_main(repo: Path) -> None:
         _git(repo, "clean", "-fdq")
 
 
+def _stop_app_of(slug: str, card_id: str) -> None:
+    """O app rodando local mostra a versão deste card? Ela deixou de existir (refazer/descartar/aprovar): derruba."""
+    try:
+        from . import apps
+        app = apps.status(slug)
+        if app and app.get("card") == card_id:
+            apps.stop(slug)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _drop_branch(repo: Path, branch: str) -> None:
     if _git(repo, "branch", "--show-current", check=False) == branch:
         _git(repo, "checkout", "-q", "-f", "main")
@@ -290,6 +301,7 @@ def _card_in(slug: str, card_id: str, *allowed: str) -> tuple[dict, dict]:
 
 def approve(slug: str, card_id: str) -> dict:
     p, card = _card_in(slug, card_id, "revisar")
+    _stop_app_of(slug, card_id)
     repo = repo_of(p)
     _clean_main(repo)
     _git(repo, "merge", "-q", "--no-ff", f"card/{card_id}", "-m", f"{card_id}: {card['titulo']} (aprovado pelo dono)")
@@ -304,7 +316,8 @@ def redo(slug: str, card_id: str, feedback: str) -> dict:
     feedback = (feedback or "").strip()
     if not feedback:
         raise ValueError("diga o que precisa mudar")
-    p, _ = _card_in(slug, card_id, "revisar", "falhou")
+    p, _ = _card_in(slug, card_id, "revisar", "falhou", "pronto")    # na fila: só guarda o pedido e começa
+    _stop_app_of(slug, card_id)
     _drop_branch(repo_of(p), f"card/{card_id}")
     _set(slug, card_id, status="pronto", feedback=feedback[:2000])
     return start(slug, card_id)
@@ -312,6 +325,7 @@ def redo(slug: str, card_id: str, feedback: str) -> dict:
 
 def back_to_queue(slug: str, card_id: str) -> dict:
     p, _ = _card_in(slug, card_id, "revisar", "falhou")
+    _stop_app_of(slug, card_id)
     _drop_branch(repo_of(p), f"card/{card_id}")
     _set(slug, card_id, status="pronto")
     return view(projetos.load(slug))

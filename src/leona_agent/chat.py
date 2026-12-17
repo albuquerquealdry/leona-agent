@@ -117,7 +117,9 @@ def situation(p: dict, agent: Agent) -> str:
             continue
         s = st.get(c["id"], {})
         status = execucao.status_of(p, st, c)
-        line = f"- {c['id']} \"{c['titulo']}\": {status}"
+        line = f"- {c['id']} \"{c['titulo']}\": {status}\n  o que o card pede: {c['descricao'][:500]}"
+        if c["criterios"]:
+            line += "\n  critérios de aceite: " + "; ".join(c["criterios"])
         if s.get("tentativa"):
             line += f" (tentativa {s['tentativa']})"
         if status in ("revisar", "falhou", "feito") and s.get("resultado"):
@@ -140,6 +142,14 @@ def situation(p: dict, agent: Agent) -> str:
     app = apps.status(p["slug"])
     out = "Meus cards:\n" + ("\n".join(lines) or "(nenhum card meu neste projeto)")
     out += f"\n\nApp rodando local agora: {app['url']} (versão do {app['card']})" if app and app.get("url") else "\n\nNenhum app rodando local agora."
+    r = p.get("resumo", {})
+    out += f"\n\nProjeto: {r.get('objetivo') or '-'}" + (f"\nNotas do projeto: {r['notas']}" if r.get("notas") else "")
+    recent = [m for m in timeline(p)[-12:]]
+    if recent:
+        names = {a.name: a.display for a in list_agents()}
+        out += "\n\nConversa recente no chat do projeto (inclui o que o líder combinou com o dono):\n" + "\n".join(
+            f"- {('Dono' if m['quem'] == 'voce' else 'Líder' if m['quem'] == 'lider' else names.get(m['quem'], m['quem']))}: {_clean(m['texto'], 300)}"
+            for m in recent)
     nxt = execucao.next_card(p, st) if p["etapa"] == "pronto" else None
     if nxt:
         out += f"\nPróximo card pronto para começar no projeto: {nxt['id']} \"{nxt['titulo']}\" (de {nxt['responsavel']})."
@@ -160,6 +170,9 @@ def system_for(p: dict, agent: Agent) -> str:
              "- executar: começa um card pronto (o próximo da fila se não disser qual), quando o dono pedir.\n"
              "- parar_local: derruba o app que está rodando.\n"
              "Se o dono perguntar como está, diga onde você está com base no que está abaixo, sem inventar passos.\n"
+             "Se o dono pedir mudança no seu card em revisão ou que falhou (inclusive \"toca o que o líder anotou\"), use "
+             "pedir_ajuste com um feedback completo, juntando o pedido dele e o que foi combinado na conversa recente.\n"
+             "Nunca diga que fez algo sem ter chamado a ferramenta nesta resposta.\n"
              "Quando terminar uma ação, diga o próximo passo em forma de pergunta curta. Nunca cite o nome das ferramentas "
              "nem use crases para elas: fale como gente (\"posso rodar local pra você ver?\").")
     if agent.system:

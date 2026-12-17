@@ -5,8 +5,10 @@ pode chamar ferramentas (que mudam o projeto na hora, o painel mostra) e respond
 """
 import json
 
+import re
+
 from . import execucao, llm, projetos
-from .agents import Agent, list_agents
+from .agents import Agent, list_agents, save_agent
 
 HISTORY = 30   # mensagens da conversa que voltam para o líder a cada turno
 
@@ -27,9 +29,22 @@ Conduza por etapas, uma de cada vez, e mude a etapa com `definir_etapa` quando a
    checáveis ("POST /api/x devolve 201", "a tela mostra erro se o e-mail for inválido") e `depende_de` quando precisar
    do resultado de outro card. Responsável = o nome técnico do gato.
 5. pronto: revise com o dono. Quando ele concordar, chame `marcar_pronto` (ela confere se falta algo e te diz o quê).
-   Depois de pronto, o dono executa os cards um de cada vez no painel (cada gato programa o seu card com o OpenHands)
-   e aprova cada entrega. Status de execução dos cards: fazendo, revisar (esperando o dono), feito, falhou.
-   Card fazendo/revisar/feito não pode ser editado: se algo mudou, crie um card novo (e marque pronto de novo).
+   Depois de pronto, os cards são executados um de cada vez (cada gato programa o seu card com o OpenHands) e o dono
+   aprova cada entrega. O status de cada card vem escrito por extenso no estado do projeto abaixo: leia com cuidado
+   ("na fila" ainda NÃO começou; só "feito" está pronto de verdade).
+
+Depois de pronto, você coordena:
+- Mudança num card em revisão ou que falhou: corrija o card com `salvar_card` (descrição e critérios) e chame
+  `pedir_ajuste` com um feedback completo; o gato refaz na hora. Card "fazendo" espera terminar; card "feito" não muda:
+  crie um card novo.
+- Começar um card: `executar` (sem card = o próximo da fila).
+- O dono pediu para você lembrar ou esquecer algo de vez (uma preferência, uma regra): `lembrar` / `esquecer`.
+
+Regras de honestidade (as mais importantes):
+- NUNCA diga que fez, mudou, criou, ajustou, avisou ou passou algo sem ter chamado a ferramenta nesta resposta. Se não
+  existe ferramenta para aquilo, diga que não consegue.
+- Você não fala pelos gatos do time e não sabe o que eles estão pensando. Para falar com um gato, o dono usa @nome
+  (ex: @pipoca) no chat; sugira isso.
 
 Regras:
 - Registre decisões nas ferramentas NA HORA, sem esperar o fim da conversa: o dono acompanha o projeto ao lado do chat.
@@ -63,6 +78,14 @@ TOOLS = [
                                                      "required": ["segmento", "titulo", "descricao", "criterios", "responsavel"]}}},
     {"type": "function", "function": {"name": "remover_card", "description": "Remove um card.",
                                       "parameters": {**_s("", id=STR), "required": ["id"]}}},
+    {"type": "function", "function": {"name": "pedir_ajuste", "description": "Refaz um card em revisão ou que falhou, com o feedback (o gato começa na hora).",
+                                      "parameters": {**_s("", card=STR, feedback=STR), "required": ["card", "feedback"]}}},
+    {"type": "function", "function": {"name": "executar", "description": "Começa um card que está na fila (sem card = o próximo).",
+                                      "parameters": _s("", card=STR)}},
+    {"type": "function", "function": {"name": "lembrar", "description": "Guarda um fato na sua memória permanente (vale para todos os projetos).",
+                                      "parameters": {**_s("", fato=STR), "required": ["fato"]}}},
+    {"type": "function", "function": {"name": "esquecer", "description": "Apaga da sua memória os fatos que contêm este trecho.",
+                                      "parameters": {**_s("", trecho=STR), "required": ["trecho"]}}},
     {"type": "function", "function": {"name": "marcar_pronto", "description": "Confere e deixa os cards prontos para o time executar. Só quando o dono concordar.",
                                       "parameters": _s("")}},
 ]
@@ -89,14 +112,41 @@ def system_for(lider: Agent, team: list[Agent], p: dict) -> str:
     if lider.memory:
         out += "\n\n## O que você lembra\n" + "\n".join(f"- {m}" for m in lider.memory)
     st = execucao.state(p["slug"])
-    cards = [{**c, "status": execucao.status_of(p, st, c)} for c in p["cards"]]
+    cards = [{**c, "status": STATUS_TEXT.get(execucao.status_of(p, st, c), execucao.status_of(p, st, c))} for c in p["cards"]]
     state = {**{k: p[k] for k in ("nome", "etapa", "resumo", "segmentos", "lacunas")}, "cards": cards}
     out += f"\n\n## TIME DISPONÍVEL\n{roster(team)}"
     out += f"\n\n## PROJETO AGORA (estado salvo)\n{json.dumps(state, ensure_ascii=False)}"
     return out
 
 
-def make_call_tool(p: dict, team_map: dict, log: list):
+STATUS_TEXT = {
+    "rascunho": "rascunho (plano ainda não marcado como pronto)",
+    "pronto": "na fila (ainda não começou)",
+    "fazendo": "fazendo agora (o gato está programando)",
+    "revisar": "terminado, esperando a revisão do dono",
+    "feito": "feito e aprovado pelo dono",
+    "falhou": "falhou (esperando decisão)",
+}
+CLAIM = re.compile(r"\b(ajustei|atualizei|alterei|mudei|criei|removi|tirei|limpei|passei|avisei|pedi|mandei|dei um toque|corrigi|apaguei|anotei|registrei)\b", re.I)
+
+
+def _memory(agent_name: str, add: str | None = None, drop: str | None = None) -> str:
+    from .agents import load_agent
+    from dataclasses import replace
+    a = load_agent(agent_name)
+    mem = list(a.memory)
+    if drop:
+        before = len(mem)
+        mem = [m for m in mem if drop.lower() not in m.lower()]
+        if len(mem) == before:
+            return f"ERRO: nenhum fato da memória contém '{drop}'. Memória atual: {mem}"
+    if add:
+        mem.append(add.strip()[:300])
+    save_agent(replace(a, memory=mem[-30:]))
+    return "memória atualizada: " + "; ".join(mem)
+
+
+def make_call_tool(p: dict, team_map: dict, log: list, lider: str = ""):
     def call(name: str, args: dict) -> str:
         args = {k: v for k, v in (args or {}).items() if v is not None}
         try:
@@ -116,10 +166,24 @@ def make_call_tool(p: dict, team_map: dict, log: list):
                 r = projetos.remover_card(p, args.get("id", ""))
             elif name == "marcar_pronto":
                 r = projetos.marcar_pronto(p, team_map)
+            elif name == "pedir_ajuste":
+                projetos.save(p)       # o card pode ter acabado de ser corrigido nesta mesma resposta
+                execucao.redo(p["slug"], args.get("card", ""), args.get("feedback", ""))
+                r = f"{args.get('card')} voltou para o gato refazer com o feedback; ele já começou"
+            elif name == "executar":
+                projetos.save(p)
+                v = execucao.start(p["slug"], args.get("card") or None)
+                r = f"comecei o {v['rodando']}"
+            elif name == "lembrar":
+                r = _memory(lider, add=args.get("fato", ""))
+            elif name == "esquecer":
+                r = _memory(lider, drop=args.get("trecho", ""))
             else:
                 r = f"ERRO: ferramenta desconhecida {name}"
-        except (TypeError, ValueError) as e:
+        except (TypeError, ValueError, RuntimeError) as e:
             r = f"ERRO: {e}"
+        except Exception as e:  # noqa: BLE001 - ex: docker fora do ar ao executar
+            r = f"ERRO: {type(e).__name__}: {e}"
         log.append({"ferramenta": name, "resultado": r})
         projetos.save(p)          # o painel enxerga a mudança na hora
         return r
@@ -141,9 +205,27 @@ def turn(slug: str, text: str, *, chat=llm.chat) -> dict:
                for m in p["conversa"][-HISTORY:] if m.get("texto")]
     log: list = []
     try:
-        reply = chat(lider, system_for(lider, team, p), history, tools=TOOLS,
-                     call_tool=make_call_tool(p, team_map, log), session=f"projeto-{slug}")
-        texto, custo = reply.text.strip() or "Anotei no projeto. Dá uma olhada ao lado e me diz o que acha.", reply.cost_usd
+        call_tool = make_call_tool(p, team_map, log, lider.name)
+        reply = chat(lider, system_for(lider, team, p), history, tools=TOOLS, call_tool=call_tool, session=f"projeto-{slug}")
+        texto, custo = reply.text.strip(), reply.cost_usd
+        did = [a for a in log if not a["resultado"].startswith("ERRO")]
+        errors = [a for a in log if a["resultado"].startswith("ERRO")]
+        nudge = None
+        if texto and not did and CLAIM.search(texto):
+            # disse que fez sem chamar ferramenta: devolve para ele fazer de verdade ou corrigir a fala
+            nudge = ("(aviso do sistema, não do dono) Sua resposta diz que você fez mudanças, mas nenhuma ferramenta foi "
+                     "chamada nesta resposta, então nada mudou. Se for para mudar, chame as ferramentas agora; se não existe "
+                     "ferramenta para isso, responda de novo dizendo com honestidade o que você consegue ou não fazer.")
+        elif errors:
+            nudge = ("(aviso do sistema, não do dono) Estas ferramentas deram erro e NÃO aconteceram:\n"
+                     + "\n".join(f"- {a['ferramenta']}: {a['resultado']}" for a in errors)
+                     + "\nCorrija e chame de novo se der; depois responda ao dono dizendo só o que realmente aconteceu "
+                       "e o que não deu certo (sem dizer que fez o que falhou).")
+        if nudge:
+            retry = chat(lider, system_for(lider, team, p), history + [{"role": "assistant", "content": texto}, {"role": "user", "content": nudge}],
+                         tools=TOOLS, call_tool=call_tool, session=f"projeto-{slug}")
+            texto, custo = retry.text.strip() or texto, custo + retry.cost_usd
+        texto = texto or "Anotei no projeto. Dá uma olhada ao lado e me diz o que acha."
     except llm.BudgetExceeded as e:
         texto, custo = f"Parei: {e}", 0.0
     except Exception as e:  # noqa: BLE001 - o erro vira fala no chat, o dono vê e tenta de novo

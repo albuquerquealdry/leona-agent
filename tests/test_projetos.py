@@ -32,8 +32,11 @@ def test_cards_and_ready_flow(team):
     assert P.marcar_pronto(p, team).startswith("pronto")
     assert p["etapa"] == "pronto" and all(c["status"] == "pronto" for c in p["cards"])
     assert P.ordem(p) == ["C1", "C2"]
-    # mexer depois de pronto volta para revisão
+    # corrigir o texto de um card que já existe não tira o projeto de pronto
     P.salvar_card(p, team, id="C2", segmento="S2", titulo="Formulário v2", criterios=["x"], responsavel="pipoca", depende_de=["C1"])
+    assert p["etapa"] == "pronto"
+    # criar um card novo depois de pronto muda o plano: volta para revisão
+    P.salvar_card(p, team, segmento="S2", titulo="Extra", criterios=["y"], responsavel="pipoca")
     assert p["etapa"] == "cards" and all(c["status"] == "rascunho" for c in p["cards"])
 
 
