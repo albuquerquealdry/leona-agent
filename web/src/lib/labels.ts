@@ -14,3 +14,7 @@ export const ESPECIALIDADE: Record<string, string> = {
   dados: "dados", infra: "infra", qa: "testes", design: "design", docs: "documentação",
 };
 export const PAPEL = { lider: "Líder", time: "Time" } as const;
+
+export const EXEC: Record<string, string> = {
+  rascunho: "rascunho", pronto: "na fila", fazendo: "fazendo", revisar: "sua revisão", feito: "feito", falhou: "falhou",
+};

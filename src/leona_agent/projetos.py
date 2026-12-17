@@ -104,6 +104,13 @@ def _existing(items: list[dict], id_: str | None, prefix: str) -> str | None:
     raise ValueError(f"id inválido: {id_} (use o formato {prefix}1, {prefix}2...)")
 
 
+def _executed(p: dict, card_id: str) -> str | None:
+    """Estado de execução do card (execucao.py grava em <slug>.exec.json); fazendo/revisar/feito trava a edição."""
+    path = DATA_DIR / "projetos" / f"{p['slug']}.exec.json"
+    st = json.loads(path.read_text()).get(card_id, {}) if path.exists() else {}
+    return st.get("status") if st.get("status") in ("fazendo", "revisar", "feito") else None
+
+
 def _reopen(p: dict) -> None:
     """Mexeu em segmento ou card depois de pronto: volta para revisão."""
     if p["etapa"] == "pronto":
@@ -215,6 +222,8 @@ def salvar_card(p: dict, team: dict, segmento: str, titulo: str, descricao: str 
               "responsavel": responsavel, "depende_de": deps, "tamanho": tamanho, "status": "rascunho"}
     before = json.dumps(p["cards"])
     _reopen(p)
+    if id and (ex := _executed(p, id)):
+        raise ValueError(f"o card {id} já está '{ex}' na execução; crie um card novo para o que mudou")
     if id:
         card = _find(p["cards"], id, "card")
         if id in deps:
@@ -235,6 +244,8 @@ def salvar_card(p: dict, team: dict, segmento: str, titulo: str, descricao: str 
 
 def remover_card(p: dict, id: str) -> str:
     _find(p["cards"], id, "card")
+    if ex := _executed(p, id):
+        raise ValueError(f"o card {id} já está '{ex}' na execução e não pode ser removido")
     _reopen(p)
     p["cards"] = [c for c in p["cards"] if c["id"] != id]
     for c in p["cards"]:

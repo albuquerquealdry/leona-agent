@@ -5,7 +5,7 @@ pode chamar ferramentas (que mudam o projeto na hora, o painel mostra) e respond
 """
 import json
 
-from . import llm, projetos
+from . import execucao, llm, projetos
 from .agents import Agent, list_agents
 
 HISTORY = 30   # mensagens da conversa que voltam para o líder a cada turno
@@ -27,7 +27,9 @@ Conduza por etapas, uma de cada vez, e mude a etapa com `definir_etapa` quando a
    checáveis ("POST /api/x devolve 201", "a tela mostra erro se o e-mail for inválido") e `depende_de` quando precisar
    do resultado de outro card. Responsável = o nome técnico do gato.
 5. pronto: revise com o dono. Quando ele concordar, chame `marcar_pronto` (ela confere se falta algo e te diz o quê).
-   A execução pelo time ainda não está ligada: depois de pronto, diga que os cards ficaram prontos e esperando o time.
+   Depois de pronto, o dono executa os cards um de cada vez no painel (cada gato programa o seu card com o OpenHands)
+   e aprova cada entrega. Status de execução dos cards: fazendo, revisar (esperando o dono), feito, falhou.
+   Card fazendo/revisar/feito não pode ser editado: se algo mudou, crie um card novo (e marque pronto de novo).
 
 Regras:
 - Registre decisões nas ferramentas NA HORA, sem esperar o fim da conversa: o dono acompanha o projeto ao lado do chat.
@@ -86,7 +88,9 @@ def system_for(lider: Agent, team: list[Agent], p: dict) -> str:
         out += f"\n\n## Instruções do dono para você\n{lider.system}"
     if lider.memory:
         out += "\n\n## O que você lembra\n" + "\n".join(f"- {m}" for m in lider.memory)
-    state = {k: p[k] for k in ("nome", "etapa", "resumo", "segmentos", "lacunas", "cards")}
+    st = execucao.state(p["slug"])
+    cards = [{**c, "status": execucao.status_of(p, st, c)} for c in p["cards"]]
+    state = {**{k: p[k] for k in ("nome", "etapa", "resumo", "segmentos", "lacunas")}, "cards": cards}
     out += f"\n\n## TIME DISPONÍVEL\n{roster(team)}"
     out += f"\n\n## PROJETO AGORA (estado salvo)\n{json.dumps(state, ensure_ascii=False)}"
     return out

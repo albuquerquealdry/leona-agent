@@ -5,6 +5,7 @@ import { api, useApi, usd } from "@/lib/api";
 import type { Agente, Card, Fala, Projeto } from "@/lib/types";
 import { ETAPA, ETAPAS, ESPECIALIDADE } from "@/lib/labels";
 import { AgentCat, byName } from "@/components/AgentCat";
+import { CardDrawer, StatusTag } from "@/components/CardDrawer";
 
 const STARTERS = ["Quero um app de agenda de contatos com uma API e uma tela simples", "Tenho uma ideia, mas ainda está crua. Me ajuda a pensar?", "Quero adicionar uma feature num projeto que já existe"];
 
@@ -27,6 +28,12 @@ export default function ProjetoPage() {
     const t = setInterval(load, 1500);
     return () => clearInterval(t);
   }, [busy, load]);
+  const running = !!p?.execucao.rodando;
+  useEffect(() => {   // card rodando: acompanha a cada 3 s
+    if (!running) return;
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [running, load]);
 
   const send = async (msg: string) => {
     if (!slug || !msg.trim() || busy) return;
@@ -83,7 +90,7 @@ export default function ProjetoPage() {
         </section>
 
         <section className="plan-col">
-          <Plan p={p} cats={cats} onReady={ready} onAsk={(t) => setText(t)} />
+          <Plan p={p} cats={cats} onReady={ready} onAsk={(t) => setText(t)} onChange={setP} />
         </section>
       </div>
     </div>
@@ -111,7 +118,9 @@ function Msg({ m, lider }: { m: Fala; lider?: Agente }) {
   );
 }
 
-function Plan({ p, cats, onReady, onAsk }: { p: Projeto; cats: Record<string, Agente>; onReady: () => void; onAsk: (t: string) => void }) {
+function Plan({ p, cats, onReady, onAsk, onChange }: { p: Projeto; cats: Record<string, Agente>; onReady: () => void; onAsk: (t: string) => void; onChange: (p: Projeto) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const openCard = open ? p.cards.find((c) => c.id === open) : undefined;
   const r = p.resumo;
   const fields: [string, string][] = [["Problema", r.problema], ["Objetivo", r.objetivo], ["Para quem", r.publico], ["Stack", r.stack], ["Fora do escopo", r.fora_do_escopo], ["Notas", r.notas]];
   const filled = fields.filter(([, v]) => v);
@@ -153,38 +162,67 @@ function Plan({ p, cats, onReady, onAsk }: { p: Projeto; cats: Record<string, Ag
           {p.segmentos.filter((s) => p.cards.some((c) => c.segmento === s.id)).map((s) => (
             <div key={s.id} className="lane">
               <div className="lane-head">{s.id} · {s.nome}</div>
-              {p.ordem.map((id) => p.cards.find((c) => c.id === id)).filter((c): c is Card => !!c && c.segmento === s.id).map((c) => <CardView key={c.id} c={c} cat={cats[c.responsavel]} />)}
+              {p.ordem.map((id) => p.cards.find((c) => c.id === id)).filter((c): c is Card => !!c && c.segmento === s.id).map((c) => <CardView key={c.id} c={c} cat={cats[c.responsavel]} st={p.execucao.cards[c.id]?.status ?? c.status} onOpen={() => setOpen(c.id)} />)}
             </div>
           ))}
         </div>
       </div>
 
-      <div className={`ready-bar ${p.etapa === "pronto" ? "ok" : ""}`}>
-        {p.etapa === "pronto" ? (
-          <><b>Pronto para o time executar.</b><span className="muted">{p.cards.length} cards, na ordem em que podem começar: {p.ordem.join(" → ")}. A execução é o próximo passo que vamos construir.</span></>
-        ) : p.cards.length === 0 ? (
-          <span className="muted">Quando os cards estiverem montados, você revisa e deixa pronto aqui.</span>
-        ) : p.problemas.length ? (
-          <><b>Falta pouco:</b><ul>{p.problemas.slice(0, 6).map((x) => <li key={x}>{x}</li>)}</ul>
-            <button className="btn ghost sm" onClick={() => onAsk("Resolve o que falta para deixar os cards prontos: " + p.problemas.join("; "))}>Pedir ao líder para resolver</button></>
-        ) : (
-          <><b>Tudo conferido.</b><span className="muted">Cada card tem responsável e critério de aceite.</span><button className="btn" onClick={onReady}>Deixar pronto para o time</button></>
-        )}
-      </div>
+      {p.etapa === "pronto" || p.execucao.feitos > 0 ? <ExecBar p={p} cats={cats} onOpen={setOpen} onChange={onChange} /> : <ReadyBar p={p} onReady={onReady} onAsk={onAsk} />}
+      {openCard && <CardDrawer p={p} c={openCard} cat={cats[openCard.responsavel]} onClose={() => setOpen(null)} onChange={onChange} />}
     </div>
   );
 }
 
-function CardView({ c, cat }: { c: Card; cat?: Agente }) {
+function ReadyBar({ p, onReady, onAsk }: { p: Projeto; onReady: () => void; onAsk: (t: string) => void }) {
   return (
-    <details className={`pcard ${c.status}`}>
-      <summary>
-        <span className="pcard-top"><span className="tag mono">{c.id}</span><span className="size">{c.tamanho}</span>{c.status === "pronto" && <span className="tag solid">pronto</span>}</span>
-        <b>{c.titulo}</b>
-        <span className="pcard-who"><AgentCat a={cat} size={22} />{cat?.nick ?? (c.responsavel || "sem responsável")}{c.depende_de.length > 0 && <span className="faint">· depois de {c.depende_de.join(", ")}</span>}</span>
-      </summary>
-      {c.descricao && <p>{c.descricao}</p>}
-      {c.criterios.length > 0 && <><span className="lbl">Critérios de aceite</span><ul>{c.criterios.map((k, i) => <li key={i}>{k}</li>)}</ul></>}
-    </details>
+    <div className="ready-bar">
+      {p.cards.length === 0 ? (
+        <span className="muted">Quando os cards estiverem montados, você revisa e deixa pronto aqui.</span>
+      ) : p.problemas.length ? (
+        <><b>Falta pouco:</b><ul>{p.problemas.slice(0, 6).map((x) => <li key={x}>{x}</li>)}</ul>
+          <button className="btn ghost sm" onClick={() => onAsk("Resolve o que falta para deixar os cards prontos: " + p.problemas.join("; "))}>Pedir ao líder para resolver</button></>
+      ) : (
+        <><b>Tudo conferido.</b><span className="muted">Cada card tem responsável e critério de aceite.</span><button className="btn" onClick={onReady}>Deixar pronto para o time</button></>
+      )}
+    </div>
+  );
+}
+
+function ExecBar({ p, cats, onOpen, onChange }: { p: Projeto; cats: Record<string, Agente>; onOpen: (id: string) => void; onChange: (p: Projeto) => void }) {
+  const ex = p.execucao;
+  const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
+  const find = (st: string) => p.cards.find((c) => ex.cards[c.id]?.status === st);
+  const review = find("revisar"), failed = find("falhou"), next = p.cards.find((c) => c.id === ex.proximo);
+  const doing = p.cards.find((c) => c.id === ex.rodando);
+  const nick = (c: Card) => cats[c.responsavel]?.nick ?? c.responsavel;
+  const run = async () => {
+    setBusy(true); setErr(null);
+    try { await api(`/api/projetos/${p.slug}/executar`, {}); onChange(await api<Projeto>(`/api/projetos/${p.slug}`)); if (next) onOpen(next.id); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className={`ready-bar exec ${ex.feitos === ex.total ? "ok" : ""}`}>
+      <span className="progress"><i style={{ width: `${(ex.feitos / Math.max(1, ex.total)) * 100}%` }} /></span>
+      <b>{ex.feitos} de {ex.total} feitos</b><span className="muted">· US$ {ex.custo.toFixed(4)} · código em <span className="mono">{ex.repo.replace(/^\/Users\/[^/]+/, "~")}</span></span>
+      <span className="grow" />
+      {doing ? <button className="btn ghost" onClick={() => onOpen(doing.id)}><span className="dot spin" /> {doing.id} com {nick(doing)}: ver ao vivo</button>
+        : review ? <button className="btn" onClick={() => onOpen(review.id)}>Revisar {review.id} de {nick(review)}</button>
+        : failed ? <button className="btn" onClick={() => onOpen(failed.id)}>{failed.id} falhou: ver</button>
+        : next ? <button className="btn" disabled={busy} onClick={run}>{busy ? "Começando…" : `Executar ${next.id} · ${nick(next)}`}</button>
+        : ex.feitos === ex.total ? <span><b>Todos os cards feitos.</b></span>
+        : <span className="muted">Nada pronto para executar.</span>}
+      {err && <div className="msg err" style={{ flexBasis: "100%" }}>{err}</div>}
+    </div>
+  );
+}
+
+function CardView({ c, cat, st, onOpen }: { c: Card; cat?: Agente; st: string; onOpen: () => void }) {
+  return (
+    <button type="button" className={`pcard st-${st}`} onClick={onOpen}>
+      <span className="pcard-top"><span className="tag mono">{c.id}</span><span className="size">{c.tamanho}</span>{st !== "rascunho" && <StatusTag s={st} />}</span>
+      <b>{c.titulo}</b>
+      <span className="pcard-who"><AgentCat a={cat} size={22} mood={st === "fazendo" ? "think" : st === "feito" ? "happy" : "idle"} className={st === "fazendo" ? "alive" : ""} />{cat?.nick ?? (c.responsavel || "sem responsável")}{c.depende_de.length > 0 && <span className="faint">· depois de {c.depende_de.join(", ")}</span>}</span>
+    </button>
   );
 }

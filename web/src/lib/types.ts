@@ -15,6 +15,14 @@ export type Projeto = {
   slug: string; nome: string; lider: string; etapa: Etapa; criado: string; atualizado: string; custo: number;
   resumo: { problema: string; objetivo: string; publico: string; stack: string; fora_do_escopo: string; notas: string };
   segmentos: Segmento[]; lacunas: { especialidade: string; motivo: string }[]; cards: Card[]; conversa: Fala[];
-  problemas: string[]; ordem: string[];
+  problemas: string[]; ordem: string[]; execucao: Execucao;
 };
 export type ProjetoItem = { slug: string; nome: string; lider: string; etapa: Etapa; atualizado: string; custo: number; segmentos: number; cards: number; objetivo: string };
+
+export type ExecStatus = "rascunho" | "pronto" | "fazendo" | "revisar" | "feito" | "falhou";
+export type Tentativa = { tentativa: number; status: ExecStatus; resultado: string; feedback: string; custo: number; fim: string };
+export type ExecCard = {
+  status: ExecStatus; tentativa?: number; inicio?: string; fim?: string | null; resultado?: string; feedback?: string;
+  arquivos?: { status: string; arquivo: string }[]; custo?: number; ao_vivo?: string[]; historico?: Tentativa[];
+};
+export type Execucao = { repo: string; cards: Record<string, ExecCard>; proximo: string | null; rodando: string | null; feitos: number; total: number; custo: number };

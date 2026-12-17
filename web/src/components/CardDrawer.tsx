@@ -1,0 +1,140 @@
+"use client";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import type { Agente, Card, ExecCard, Projeto } from "@/lib/types";
+import { EXEC } from "@/lib/labels";
+import { AgentCat } from "./AgentCat";
+
+/** Um card por inteiro: o que pedir, critérios, e a execução (ao vivo, o que mudou, aprovar/ajustar). */
+export function CardDrawer({ p, c, cat, onClose, onChange }: { p: Projeto; c: Card; cat?: Agente; onClose: () => void; onChange: (p: Projeto) => void }) {
+  const ex: ExecCard = p.execucao.cards[c.id] ?? { status: c.status };
+  const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
+  const [fb, setFb] = useState(""), [showFb, setShowFb] = useState(false);
+  const [diff, setDiff] = useState<string | null>(null), [log, setLog] = useState<string | null>(null);
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  useEffect(() => { setDiff(null); setLog(null); }, [ex.status, ex.tentativa]);
+
+  const act = async (path: string, body: object = {}) => {
+    setBusy(true); setErr(null);
+    try {
+      await api(`/api/projetos/${p.slug}/${path}`, body);
+      onChange(await api<Projeto>(`/api/projetos/${p.slug}`));
+      setShowFb(false); setFb("");
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const load = async (what: "diff" | "log") => {
+    const r = await api<{ texto: string }>(`/api/projetos/${p.slug}/cards/${c.id}/${what}`);
+    (what === "diff" ? setDiff : setLog)(r.texto || "(vazio)");
+  };
+  const deps = c.depende_de.filter((d) => p.execucao.cards[d]?.status !== "feito");
+  const canRun = p.etapa === "pronto" && ex.status === "pronto" && !deps.length && !p.execucao.rodando;
+
+  return (
+    <>
+      <div className="drawer-bg" onClick={onClose} />
+      <aside className="drawer" role="dialog" aria-label={`${c.id} ${c.titulo}`}>
+        <div className="drawer-top">
+          <span className="tag mono">{c.id}</span><span className="size">{c.tamanho}</span>
+          <StatusTag s={ex.status} />
+          <button className="btn ghost sm" style={{ marginLeft: "auto" }} onClick={onClose}>Fechar</button>
+        </div>
+        <h2>{c.titulo}</h2>
+        <div className="pcard-who"><AgentCat a={cat} size={30} mood={ex.status === "fazendo" ? "think" : ex.status === "feito" ? "happy" : "idle"} className={ex.status === "fazendo" ? "alive" : ""} />
+          <span><b>{cat?.nick ?? c.responsavel}</b> <span className="muted">· {cat?.especialidade}</span></span>
+          {c.depende_de.length > 0 && <span className="faint">· depois de {c.depende_de.join(", ")}</span>}</div>
+        {c.descricao && <p className="desc">{c.descricao}</p>}
+        <span className="lbl">Critérios de aceite</span>
+        <ul className="crit">{c.criterios.map((k, i) => <li key={i}>{k}</li>)}</ul>
+
+        {ex.status === "pronto" && p.etapa === "pronto" && (
+          <div className="exec-box">
+            {deps.length ? <span className="muted">Espera {deps.join(", ")} ser aprovado.</span>
+              : p.execucao.rodando ? <span className="muted">O card {p.execucao.rodando} está rodando; um de cada vez.</span>
+              : <span className="muted">{cat?.nick ?? "O gato"} programa este card com o OpenHands, numa branch separada. Nada entra no projeto sem você aprovar.</span>}
+            {ex.feedback && <span className="muted">Ajuste pendente: {ex.feedback}</span>}
+            <button className="btn" disabled={busy || !canRun} onClick={() => act("executar", { card: c.id })}>{busy ? "Começando…" : `Executar ${c.id}`}</button>
+          </div>
+        )}
+
+        {ex.status === "fazendo" && (
+          <div className="exec-box">
+            <b><span className="dot spin" /> {cat?.nick} está trabalhando{ex.tentativa && ex.tentativa > 1 ? ` (tentativa ${ex.tentativa})` : ""} · <Elapsed from={ex.inicio} /></b>
+            <span className="muted">O OpenHands leva uns 45 s para ligar. As ações aparecem aqui:</span>
+            <ol className="live">{(ex.ao_vivo ?? []).map((a, i) => <li key={i}>{a}</li>)}{!ex.ao_vivo?.length && <li className="faint">ligando o computador…</li>}</ol>
+          </div>
+        )}
+
+        {(ex.status === "revisar" || ex.status === "feito" || ex.status === "falhou") && (
+          <div className="exec-box">
+            <span className="lbl">{ex.status === "falhou" ? "O que deu errado" : `O que ${cat?.nick ?? "ele"} disse`}</span>
+            <pre className="said">{ex.resultado}</pre>
+            {!!ex.arquivos?.length && <><span className="lbl">Arquivos ({ex.arquivos.length})</span>
+              <ul className="files">{ex.arquivos.map((f) => <li key={f.arquivo}><span className="mono faint">{f.status === "A" ? "novo" : f.status === "D" ? "apagado" : "mudou"}</span> {f.arquivo}</li>)}</ul></>}
+            <div className="actions">
+              {ex.status !== "falhou" && <button className="btn ghost sm" onClick={() => (diff ? setDiff(null) : load("diff"))}>{diff ? "Esconder mudanças" : "Ver mudanças"}</button>}
+              <button className="btn ghost sm" onClick={() => (log ? setLog(null) : load("log"))}>{log ? "Esconder log" : "Log do OpenHands"}</button>
+              {!!ex.custo && <span className="faint" style={{ fontSize: ".8rem" }}>US$ {ex.custo.toFixed(4)}</span>}
+            </div>
+            {diff && <Diff text={diff} />}
+            {log && <pre className="log">{log}</pre>}
+            {ex.status === "revisar" && (
+              <div className="actions decide">
+                <button className="btn" disabled={busy} onClick={() => act(`cards/${c.id}/aprovar`)}>Aprovar e juntar ao projeto</button>
+                <button className="btn ghost" disabled={busy} onClick={() => setShowFb(!showFb)}>Pedir ajuste</button>
+                <button className="btn ghost" disabled={busy} onClick={() => act(`cards/${c.id}/fila`)}>Descartar</button>
+              </div>
+            )}
+            {ex.status === "falhou" && (
+              <div className="actions decide">
+                <button className="btn" disabled={busy || !!p.execucao.rodando} onClick={() => act(`cards/${c.id}/fila`).then(() => act("executar", { card: c.id }))}>Tentar de novo</button>
+                <button className="btn ghost" disabled={busy} onClick={() => setShowFb(!showFb)}>Tentar com uma orientação</button>
+              </div>
+            )}
+            {showFb && (
+              <form className="fb" onSubmit={(e) => { e.preventDefault(); act(`cards/${c.id}/ajustar`, { feedback: fb }); }}>
+                <textarea className="prose" rows={3} autoFocus value={fb} onChange={(e) => setFb(e.target.value)} placeholder="O que precisa mudar? Ex: a lista tem que ordenar por nome e o e-mail é opcional." />
+                <button className="btn sm" disabled={busy || !fb.trim()}>Mandar refazer</button>
+              </form>
+            )}
+          </div>
+        )}
+        {err && <div className="msg err">{err}</div>}
+
+        {(ex.historico?.length ?? 0) > 1 && (
+          <details className="hist"><summary>Tentativas anteriores ({ex.historico!.length - 1})</summary>
+            {ex.historico!.slice(0, -1).reverse().map((h) => (
+              <div key={h.tentativa} className="hist-item"><b>#{h.tentativa} · {EXEC[h.status] ?? h.status}</b>
+                {h.feedback && <span className="muted">ajuste pedido: {h.feedback}</span>}<span>{h.resultado.slice(0, 400)}</span></div>
+            ))}
+          </details>
+        )}
+      </aside>
+    </>
+  );
+}
+
+export function StatusTag({ s }: { s: string }) {
+  const cls = s === "revisar" ? "solid" : s === "pronto" || s === "rascunho" ? "line" : s === "falhou" ? "line strong" : "";
+  return <span className={`tag ${cls}`}>{s === "fazendo" && <span className="dot spin" />}{s === "feito" && "✓ "}{EXEC[s] ?? s}</span>;
+}
+
+function Elapsed({ from }: { from?: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  if (!from) return null;
+  const s = Math.max(0, Math.floor((now - new Date(from).getTime()) / 1000));
+  return <span className="mono">{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}</span>;
+}
+
+function Diff({ text }: { text: string }) {
+  return (
+    <pre className="diff">{text.split("\n").map((l, i) => (
+      <span key={i} className={l.startsWith("+++") || l.startsWith("---") || l.startsWith("diff ") ? "h" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : l.startsWith("@@") ? "at" : ""}>{l}{"\n"}</span>
+    ))}</pre>
+  );
+}

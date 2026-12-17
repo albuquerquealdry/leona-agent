@@ -1,0 +1,332 @@
+"""Execução dos cards: um card de cada vez, feito pelo OpenHands do gato responsável, e o dono aprova antes do próximo.
+
+Ciclo de um card:  pronto -> fazendo -> revisar -> feito
+                                    \\-> falhou        (revisar -> pedir ajuste -> fazendo de novo, com o feedback)
+
+Onde mora o quê:
+- código: repositório próprio do projeto em ~/leona-projects/<slug> (nunca dentro do leona-agent).
+  Cada card trabalha na branch `card/<id>`; aprovar = mesclar na main; ajuste/descartar = apagar a branch.
+- estado da execução: dados/projetos/<slug>.exec.json (separado do plano: o líder pode conversar enquanto um card roda).
+- saída inteira do OpenHands: dados/execucoes/<slug>/<card>-<tentativa>.log
+"""
+import json
+import os
+import subprocess
+import threading
+from datetime import datetime
+from pathlib import Path
+
+from . import keys, openhands, projetos
+from .agents import load_agent
+from .config import DATA_DIR
+
+PROJECTS_DIR = Path(os.environ.get("LEONA_PROJECTS_DIR") or Path.home() / "leona-projects")
+ACTIVE = ("fazendo", "revisar", "feito")     # card nesses estados não pode mais ser editado no plano
+GITIGNORE = "\n".join([".venv/", "venv/", "node_modules/", "__pycache__/", "*.pyc", ".pytest_cache/", "dist/", "build/",
+                       ".env", ".env.*", ".DS_Store", ".openhands/", "*.log"]) + "\n"
+_lock = threading.RLock()
+_running: dict[str, str] = {}               # slug -> card que está rodando agora
+run_card = openhands.run                     # trocado nos testes
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+# ---------- estado ----------
+
+def _state_path(slug: str) -> Path:
+    return DATA_DIR / "projetos" / f"{slug}.exec.json"
+
+
+def state(slug: str) -> dict:
+    path = _state_path(slug)
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def _set(slug: str, card: str, **fields) -> dict:
+    with _lock:
+        st = state(slug)
+        st.setdefault(card, {"tentativa": 0, "historico": []}).update(fields)
+        path = _state_path(slug)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(st, ensure_ascii=False, indent=2))
+        tmp.replace(path)
+        return st[card]
+
+
+def status_of(p: dict, st: dict, card: dict) -> str:
+    return st.get(card["id"], {}).get("status") or card["status"]
+
+
+def repo_of(p: dict) -> Path:
+    return PROJECTS_DIR / p["slug"]
+
+
+def next_card(p: dict, st: dict | None = None) -> dict | None:
+    """O primeiro card (na ordem das dependências) que está pronto e cujas dependências já foram aprovadas."""
+    st = state(p["slug"]) if st is None else st
+    done = {c["id"] for c in p["cards"] if status_of(p, st, c) == "feito"}
+    by_id = {c["id"]: c for c in p["cards"]}
+    for cid in projetos.ordem(p):
+        c = by_id[cid]
+        if status_of(p, st, c) == "pronto" and set(c["depende_de"]) <= done:
+            return c
+    return None
+
+
+def view(p: dict) -> dict:
+    """O que o painel precisa: estado de cada card, o próximo, o que está rodando e as ações ao vivo."""
+    st = state(p["slug"])
+    cards = {}
+    for c in p["cards"]:
+        s = dict(st.get(c["id"], {}))
+        s["status"] = status_of(p, st, c)
+        if s["status"] == "fazendo" and s.get("log"):
+            s["ao_vivo"] = openhands.activity(Path(s["log"]))
+        cards[c["id"]] = s
+    nxt = next_card(p, st) if p["etapa"] == "pronto" else None
+    feitos = sum(1 for c in cards.values() if c["status"] == "feito")
+    return {"repo": str(repo_of(p)), "cards": cards, "proximo": nxt["id"] if nxt else None,
+            "rodando": _running.get(p["slug"]), "feitos": feitos, "total": len(p["cards"]),
+            "custo": round(sum(float(c.get("custo") or 0) for c in st.values()), 6)}
+
+
+# ---------- git do projeto ----------
+
+def _git(repo: Path, *args: str, check: bool = True) -> str:
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)}: {(r.stderr or r.stdout).strip()[:400]}")
+    return r.stdout.strip()
+
+
+def agents_md(p: dict) -> str:
+    r = p["resumo"]
+    lines = [f"# {p['nome']}", "", "Instruções para quem trabalha neste repositório (gerado pelo leona-agent a partir do plano).", ""]
+    for label, key in (("Objetivo", "objetivo"), ("Problema", "problema"), ("Para quem", "publico"), ("Stack", "stack"),
+                       ("Fora do escopo", "fora_do_escopo"), ("Notas", "notas")):
+        if r.get(key):
+            lines += [f"**{label}:** {r[key]}", ""]
+    lines += ["## Partes do projeto", ""] + [f"- {s['id']} {s['nome']}: {s['objetivo']}" for s in p["segmentos"]]
+    lines += ["", "## Regras", "", "- Faça só o que o card pede.", "- Mantenha os testes passando; código novo vem com teste quando fizer sentido.",
+              "- README explica como rodar e testar.", "- Nada de segredos no código."]
+    return "\n".join(lines) + "\n"
+
+
+def prepare_repo(p: dict) -> Path:
+    repo = repo_of(p)
+    if repo.exists() and not (repo / ".git").exists():
+        raise ValueError(f"{repo} já existe e não é um repositório git; mova ou apague a pasta")
+    if not repo.exists():
+        repo.mkdir(parents=True)
+        _git(repo, "init", "-q", "-b", "main")
+        _git(repo, "config", "user.name", "Leona Agent")
+        _git(repo, "config", "user.email", "leona-agent@localhost")
+        (repo / "AGENTS.md").write_text(agents_md(p))
+        (repo / ".gitignore").write_text(GITIGNORE)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "início do projeto (plano do leona-agent)")
+    return repo
+
+
+def _clean_main(repo: Path) -> None:
+    if _git(repo, "branch", "--show-current") != "main":
+        _git(repo, "checkout", "-q", "-f", "main")
+    if _git(repo, "status", "--porcelain"):
+        raise ValueError(f"há mudanças não salvas na main de {repo}; resolva antes de executar um card")
+
+
+def _drop_branch(repo: Path, branch: str) -> None:
+    if _git(repo, "branch", "--show-current", check=False) == branch:
+        _git(repo, "checkout", "-q", "-f", "main")
+        _git(repo, "clean", "-fdq")
+    _git(repo, "branch", "-D", branch, check=False)
+
+
+# ---------- o pedido para o OpenHands ----------
+
+def task_for(p: dict, card: dict, st: dict) -> str:
+    agent = load_agent(card["responsavel"])
+    seg = next((s for s in p["segmentos"] if s["id"] == card["segmento"]), {"id": "", "nome": "", "objetivo": ""})
+    r = p["resumo"]
+    out = [f"Você é {agent.display}, do time de gatos do dono. {agent.role}".strip()]
+    if agent.personality:
+        out.append(f"Seu jeito: {agent.personality}")
+    if agent.system:
+        out.append(f"Instruções do dono para você:\n{agent.system}")
+    if agent.memory:
+        out.append("O que você lembra:\n" + "\n".join(f"- {m}" for m in agent.memory))
+    out.append(f"## Projeto \"{p['nome']}\"\nObjetivo: {r.get('objetivo') or '-'}\nPara quem: {r.get('publico') or '-'}\n"
+               f"Stack: {r.get('stack') or 'a que fizer mais sentido'}\nFora do escopo: {r.get('fora_do_escopo') or '-'}")
+    out.append(f"## Parte {seg['id']}: {seg['nome']}\n{seg['objetivo']}")
+    out.append(f"## Seu card {card['id']}: {card['titulo']}\n{card['descricao']}\n\n"
+               "Critérios de aceite (todos precisam valer quando você terminar):\n" + "\n".join(f"- {c}" for c in card["criterios"]))
+    done = [c for c in p["cards"] if st.get(c["id"], {}).get("status") == "feito"]
+    if done:
+        out.append("## Já feito por outros cards (está no código)\n" + "\n".join(
+            f"- {c['id']} {c['titulo']}: {str(st[c['id']].get('resultado', ''))[:300]}" for c in done))
+    s = st.get(card["id"], {})
+    if s.get("feedback"):
+        out.append(f"## AJUSTE pedido pelo dono (tentativa {s.get('tentativa', 1)})\n{s['feedback']}\n"
+                   "A tentativa anterior foi descartada: faça o card de novo levando isso em conta.")
+    out.append("## Regras\n- Trabalhe só neste repositório (/workspace). Leia o AGENTS.md e o README se existirem.\n"
+               "- Faça só o que este card pede; não adiante outros cards.\n"
+               "- Escreva testes quando fizer sentido e rode; deixe tudo passando.\n"
+               "- Não faça git commit (o leona faz) e não deixe servidores rodando.\n"
+               "- Ao terminar, responda em PT-BR, curto: o que fez, como testar e se algum critério ficou de fora.")
+    return "\n\n".join(out)
+
+
+# ---------- ações ----------
+
+def start(slug: str, card_id: str | None = None, *, background: bool = True) -> dict:
+    p = projetos.load(slug)
+    if p["etapa"] != "pronto":
+        raise ValueError("o projeto ainda não está pronto: termine o plano com o líder")
+    with _lock:
+        if slug in _running:
+            raise ValueError(f"o card {_running[slug]} ainda está rodando")
+        st = state(slug)
+        card = next((c for c in p["cards"] if c["id"] == card_id), None) if card_id else next_card(p, st)
+        if not card:
+            raise ValueError("nenhum card pronto para executar agora (falta aprovar algum anterior?)")
+        if status_of(p, st, card) != "pronto":
+            raise ValueError(f"o card {card['id']} está '{status_of(p, st, card)}'")
+        pend = [d for d in card["depende_de"] if st.get(d, {}).get("status") != "feito"]
+        if pend:
+            raise ValueError(f"o card {card['id']} depende de {', '.join(pend)}, que ainda não foi aprovado")
+        load_agent(card["responsavel"])
+        openhands.check()
+        repo = prepare_repo(p)
+        _clean_main(repo)
+        n = st.get(card["id"], {}).get("tentativa", 0) + 1
+        log = DATA_DIR / "execucoes" / slug / f"{card['id']}-{n}.log"
+        _set(slug, card["id"], status="fazendo", inicio=_now(), fim=None, log=str(log), resultado="", arquivos=[], tentativa=n)
+        _running[slug] = card["id"]
+    if background:
+        threading.Thread(target=_work, args=(slug, card["id"], log), daemon=True).start()
+    else:
+        _work(slug, card["id"], log)
+    return view(projetos.load(slug))
+
+
+def _work(slug: str, card_id: str, log: Path) -> None:
+    branch = f"card/{card_id}"
+    try:
+        p = projetos.load(slug)
+        card = next(c for c in p["cards"] if c["id"] == card_id)
+        agent = load_agent(card["responsavel"])
+        repo = repo_of(p)
+        _git(repo, "checkout", "-q", "-B", branch, "main")
+        before = keys.spend_of(agent.name)
+        ok, msg = run_card(agent, repo, task_for(p, card, state(slug)), log)
+        cost = max(0.0, keys.spend_of(agent.name) - before)
+        _git(repo, "add", "-A")
+        if _git(repo, "diff", "--cached", "--name-only"):
+            _git(repo, "commit", "-q", "--no-verify", "-m", f"{card_id}: {card['titulo']}\n\nFeito por {agent.display} (OpenHands).")
+        files = [ln.split("\t") for ln in _git(repo, "diff", "--name-status", f"main...{branch}").splitlines() if ln]
+        _git(repo, "checkout", "-q", "main")
+        if not ok:
+            _drop_branch(repo, branch)
+            _finish(slug, card_id, "falhou", msg, [], cost)
+        elif not files:
+            _drop_branch(repo, branch)
+            _finish(slug, card_id, "falhou", f"não mudou nenhum arquivo. O que ele disse: {msg}", [], cost)
+        else:
+            _finish(slug, card_id, "revisar", msg, [{"status": f[0][0], "arquivo": f[-1]} for f in files], cost)
+    except Exception as e:  # noqa: BLE001 - qualquer erro vira estado do card, o dono vê e decide
+        try:
+            p = projetos.load(slug)
+            _drop_branch(repo_of(p), branch)
+        except Exception:  # noqa: BLE001
+            pass
+        _finish(slug, card_id, "falhou", f"{type(e).__name__}: {e}", [], 0.0)
+    finally:
+        with _lock:
+            _running.pop(slug, None)
+
+
+def _finish(slug: str, card_id: str, status: str, msg: str, files: list, cost: float) -> None:
+    s = state(slug).get(card_id, {})
+    hist = s.get("historico", []) + [{"tentativa": s.get("tentativa"), "status": status, "resultado": msg[:2000],
+                                      "feedback": s.get("feedback", ""), "custo": cost, "fim": _now()}]
+    _set(slug, card_id, status=status, resultado=msg[:4000], arquivos=files, fim=_now(),
+         custo=round(float(s.get("custo") or 0) + cost, 6), historico=hist)
+
+
+def _card_in(slug: str, card_id: str, *allowed: str) -> tuple[dict, dict]:
+    p = projetos.load(slug)
+    card = next((c for c in p["cards"] if c["id"] == card_id), None)
+    if not card:
+        raise ValueError(f"card {card_id} não existe")
+    cur = status_of(p, state(slug), card)
+    if cur not in allowed:
+        raise ValueError(f"o card {card_id} está '{cur}'")
+    return p, card
+
+
+def approve(slug: str, card_id: str) -> dict:
+    p, card = _card_in(slug, card_id, "revisar")
+    repo = repo_of(p)
+    _clean_main(repo)
+    _git(repo, "merge", "-q", "--no-ff", f"card/{card_id}", "-m", f"{card_id}: {card['titulo']} (aprovado pelo dono)")
+    sha = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "branch", "-d", f"card/{card_id}")
+    _set(slug, card_id, status="feito", commit=sha, feedback="")
+    return view(projetos.load(slug))
+
+
+def redo(slug: str, card_id: str, feedback: str) -> dict:
+    """Descarta a tentativa (apaga a branch) e roda de novo com o pedido de ajuste do dono."""
+    feedback = (feedback or "").strip()
+    if not feedback:
+        raise ValueError("diga o que precisa mudar")
+    p, _ = _card_in(slug, card_id, "revisar", "falhou")
+    _drop_branch(repo_of(p), f"card/{card_id}")
+    _set(slug, card_id, status="pronto", feedback=feedback[:2000])
+    return start(slug, card_id)
+
+
+def back_to_queue(slug: str, card_id: str) -> dict:
+    p, _ = _card_in(slug, card_id, "revisar", "falhou")
+    _drop_branch(repo_of(p), f"card/{card_id}")
+    _set(slug, card_id, status="pronto")
+    return view(projetos.load(slug))
+
+
+def diff(slug: str, card_id: str, limit: int = 150_000) -> str:
+    p = projetos.load(slug)
+    s = state(slug).get(card_id, {})
+    repo = repo_of(p)
+    if s.get("status") == "revisar":
+        out = _git(repo, "diff", f"main...card/{card_id}")
+    elif s.get("status") == "feito" and s.get("commit"):
+        out = _git(repo, "diff", f"{s['commit']}^1", s["commit"])
+    else:
+        return ""
+    return out[:limit] + ("\n\n(diff cortado: grande demais para mostrar inteiro)" if len(out) > limit else "")
+
+
+def log_tail(slug: str, card_id: str, limit: int = 60_000) -> str:
+    s = state(slug).get(card_id, {})
+    try:
+        return Path(s["log"]).read_text(errors="replace")[-limit:]
+    except (KeyError, OSError):
+        return ""
+
+
+def recover() -> None:
+    """O painel reiniciou: cards que estavam 'fazendo' viram 'falhou' e os containers que sobraram são derrubados."""
+    openhands.cleanup_orphans()
+    folder = DATA_DIR / "projetos"
+    for path in folder.glob("*.exec.json") if folder.exists() else []:
+        slug = path.name[: -len(".exec.json")]
+        for cid, s in state(slug).items():
+            if s.get("status") == "fazendo":
+                try:
+                    _drop_branch(PROJECTS_DIR / slug, f"card/{cid}")
+                except Exception:  # noqa: BLE001
+                    pass
+                _finish(slug, cid, "falhou", "o painel reiniciou no meio do trabalho; execute de novo", [], 0.0)

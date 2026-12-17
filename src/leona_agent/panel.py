@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
 
-from . import agents, keys, planner, projetos
+from . import agents, execucao, keys, planner, projetos
 from .config import GATEWAY_KEY, GATEWAY_URL, ROOT
 
 WEB = ROOT / "web" / "out"   # gerado por `npm run build` em web/ (Next.js, export estático)
@@ -47,7 +47,7 @@ def save_agent(body: dict) -> dict:
 
 def project_view(p: dict) -> dict:
     team = {a.name: a for a in agents.team()}
-    return {**p, "problemas": projetos.problemas(p, team), "ordem": projetos.ordem(p)}
+    return {**p, "problemas": projetos.problemas(p, team), "ordem": projetos.ordem(p), "execucao": execucao.view(p)}
 
 
 def make_handler(port: int):
@@ -97,6 +97,8 @@ def make_handler(port: int):
                 self._send(404, {"erro": str(e)})
             except (ValueError, KeyError) as e:
                 self._send(400, {"erro": str(e)})
+            except execucao.openhands.Unavailable as e:
+                self._send(503, {"erro": str(e)})
             except requests.RequestException:
                 self._send(502, {"erro": GATEWAY_DOWN})
             except Exception as e:  # noqa: BLE001
@@ -120,6 +122,11 @@ def make_handler(port: int):
                 return self._run(projetos.list_all)
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)", route):
                 return self._run(lambda: project_view(projetos.load(m[1])))
+            if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/cards/(C\d+)/(diff|log)", route):
+                def text():
+                    fn = execucao.diff if m[3] == "diff" else execucao.log_tail
+                    return {"texto": fn(m[1], m[2])}
+                return self._run(text)
             self._send(404, {"erro": "não encontrado"})
 
         def do_POST(self):  # noqa: N802
@@ -157,6 +164,16 @@ def make_handler(port: int):
                     projetos.save(p)
                     return project_view(p)
                 return self._run(ready)
+            if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/executar", route):
+                return self._run(lambda: execucao.start(m[1], body.get("card") or None))
+            if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/cards/(C\d+)/(aprovar|ajustar|fila)", route):
+                def act():
+                    if m[3] == "aprovar":
+                        return execucao.approve(m[1], m[2])
+                    if m[3] == "ajustar":
+                        return execucao.redo(m[1], m[2], str(body.get("feedback", "")))
+                    return execucao.back_to_queue(m[1], m[2])
+                return self._run(act)
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/apagar", route):
                 return self._run(lambda: (projetos.delete(m[1]), {"ok": True})[1])
             self._send(404, {"erro": "não encontrado"})
@@ -165,6 +182,7 @@ def make_handler(port: int):
 
 
 def serve_panel(port: int = 8088) -> None:
+    execucao.recover()
     srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(port))
     print(f"painel em http://localhost:{port}  (Ctrl+C para sair)", flush=True)
     srv.serve_forever()

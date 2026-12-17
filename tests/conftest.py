@@ -1,13 +1,17 @@
 """Todo teste roda com gatos, projetos e chaves numa pasta temporária (nunca mexe nos dados reais)."""
 import pytest
 
-from leona_agent import agents, keys, projetos
+from leona_agent import agents, execucao, keys, openhands, projetos
 
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(agents, "AGENTS_DIR", tmp_path / "agents")
     monkeypatch.setattr(projetos, "DATA_DIR", tmp_path / "dados")
+    monkeypatch.setattr(execucao, "DATA_DIR", tmp_path / "dados")
+    monkeypatch.setattr(execucao, "PROJECTS_DIR", tmp_path / "leona-projects")
+    monkeypatch.setattr(openhands, "check", lambda: None)
+    monkeypatch.setattr(keys, "spend_of", lambda name: 0.0)
     monkeypatch.setattr(keys, "AGENTS_DIR", tmp_path / "agents")
     monkeypatch.setattr(keys, "KEYS_FILE", tmp_path / "keys.json")
     return tmp_path
