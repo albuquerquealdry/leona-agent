@@ -92,7 +92,7 @@ function Editor({ initial, meta, models, modelsErr, onDone }: { initial: Draft; 
         <button className="btn ghost sm" style={{ alignSelf: "flex-start" }} onClick={onDone}>← Gatos</button>
         <h1>{d.novo ? (d.papel === "lider" ? "Novo líder" : "Novo gato no time") : d.nick}</h1>
       </header>
-      <form className="editor" onSubmit={save}>
+      <form className="editor" onSubmit={save} onInvalidCapture={(e) => { const box = (e.target as HTMLElement).closest("details"); if (box) box.open = true; }}>
         <div className="preview card">
           <Cat {...d.cat} mood="happy" size={130} label={d.nick || "gato"} className="alive" />
           <b>{d.nick || "sem nome"}</b>
@@ -146,7 +146,7 @@ function Editor({ initial, meta, models, modelsErr, onDone }: { initial: Draft; 
               <label className="field">O que ele lembra (um fato por linha)<textarea className="prose" rows={3} value={d.memory.join("\n")} onChange={(e) => set("memory", e.target.value.split("\n"))} /></label>
               <div className="row">
                 <label className="field">Criatividade: {d.temperature.toFixed(1)}<input type="range" min={0} max={1} step={0.1} value={d.temperature} onChange={(e) => set("temperature", Number(e.target.value))} /></label>
-                <label className="field">Teto por dia (US$)<input type="number" min={0.01} max={20} step={0.1} value={d.daily_budget_usd} onChange={(e) => set("daily_budget_usd", Number(e.target.value))} /></label>
+                <label className="field">Teto por dia (US$)<input type="number" min={0.01} max={20} step="any" value={d.daily_budget_usd} onChange={(e) => set("daily_budget_usd", Number(e.target.value))} /></label>
               </div>
             </div>
           </details>
