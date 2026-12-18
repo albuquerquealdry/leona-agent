@@ -45,6 +45,14 @@ def save_agent(body: dict) -> dict:
     return {"ok": True, "agente": agents.to_dict(a), "aviso": note}
 
 
+def live_now() -> str:
+    """Mudou o catálogo: já põe no ar (recria o gateway), a não ser que tenha card rodando."""
+    if execucao._running:
+        return "Salvo no arquivo. Tem card rodando, então o gateway não foi reiniciado: clique em Aplicar quando ele terminar."
+    provedores.apply(False)
+    return "Salvo e no ar: já dá para escolher na tela Gatos."
+
+
 def project_view(p: dict) -> dict:
     team = {a.name: a for a in agents.team()}
     try:
@@ -157,10 +165,13 @@ def make_handler(port: int):
             if route == "/api/provedores/modelos":
                 def add():
                     r = provedores.add(body)
-                    return {**provedores.view(), "aviso": r["aviso"], "novo": r["nome"]}
+                    return {**provedores.view(), "aviso": r["aviso"] or live_now(), "novo": r["nome"]}
                 return self._run(add)
             if m := re.fullmatch(r"/api/provedores/modelos/([a-z0-9.-]+)/apagar", route):
-                return self._run(lambda: (provedores.remove(m[1]), provedores.view())[1])
+                def rm():
+                    provedores.remove(m[1])
+                    return {**provedores.view(), "aviso": live_now()}
+                return self._run(rm)
             if m := re.fullmatch(r"/api/provedores/([a-z0-9-]+)/chave", route):
                 def key():
                     r = provedores.set_key(m[1], str(body.get("chave", "")), bool(execucao._running))
