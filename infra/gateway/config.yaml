@@ -19,6 +19,14 @@ model_list:
     litellm_params:
       model: gemini/gemini-3.8-flash
       api_key: os.environ/GEMINI_API_KEY
+  - model_name: or-glm-5.3-free
+    litellm_params:
+      model: openrouter/z-ai/glm-5.3:free
+      api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: or-lfm-3-1.7b-free
+    litellm_params:
+      model: openrouter/liquid/lfm-3-1.7b:free
+      api_key: os.environ/OPENROUTER_API_KEY
   # <<< modelos
 
 # Fallback: se um modelo falhar (503, cota, timeout), o gateway tenta o próximo automaticamente, sem o agente saber.
