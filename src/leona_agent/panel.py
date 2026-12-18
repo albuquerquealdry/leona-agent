@@ -161,6 +161,11 @@ def make_handler(port: int):
                 return self._run(add)
             if m := re.fullmatch(r"/api/provedores/modelos/([a-z0-9.-]+)/apagar", route):
                 return self._run(lambda: (provedores.remove(m[1]), provedores.view())[1])
+            if m := re.fullmatch(r"/api/provedores/([a-z0-9-]+)/chave", route):
+                def key():
+                    r = provedores.set_key(m[1], str(body.get("chave", "")), bool(execucao._running))
+                    return {**provedores.view(), "aviso": r["aviso"]}
+                return self._run(key)
             if route == "/api/provedores/aplicar":
                 return self._run(lambda: (provedores.apply(bool(execucao._running)), provedores.view())[1])
             if m := re.fullmatch(r"/api/agentes/([a-z0-9-]+)/apagar", route):

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { api, useApi } from "@/lib/api";
-import type { CatalogoItem, Provedores } from "@/lib/types";
+import type { CatalogoItem, Provedores, Provider } from "@/lib/types";
 
 /** Providers e modelos do gateway. Os gatos (chat e OpenHands) escolhem pelo nome; aqui se decide o que existe. */
 export default function Modelos() {
@@ -37,9 +37,10 @@ export default function Modelos() {
           <section className="card stack" key={p.id} style={{ marginTop: 16 }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
               <h2 style={{ margin: 0 }}>{p.nome}</h2>
-              <span className={`tag ${p.chave_ok ? "" : "strong"}`}>{p.chave_ok ? `chave ok (${p.chave})` : `falta ${p.chave} em infra/.env`}</span>
+              <span className={`tag ${p.chave_ok ? "" : "strong"}`}>{p.chave_ok ? "chave configurada" : "sem chave"}</span>
             </div>
-            {mine.length === 0 && <span className="muted">Nenhum modelo deste provider ainda.</span>}
+            <KeyField p={p} busy={busy === `key-${p.id}`} disabled={!!busy} onSave={(chave) => run(`key-${p.id}`, `/api/provedores/${p.id}/chave`, { chave })} />
+            {mine.length === 0 && <span className="muted">Nenhum modelo deste provider liberado ainda. Abra &quot;Adicionar modelo&quot; abaixo.</span>}
             {mine.map((m) => (
               <div key={m.nome} className="kv" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                 <b className="mono">{m.nome}</b>
@@ -94,5 +95,25 @@ function AddModel({ provider, ajuda, catalogo, busy, existing, onAdd }:
         <button className="btn" disabled={busy || !id.trim()}>Adicionar</button>
       </form>
     </details>
+  );
+}
+
+function KeyField({ p, busy, disabled, onSave }: { p: Provider; busy: boolean; disabled: boolean; onSave: (chave: string) => void }) {
+  const [v, setV] = useState(""), [edit, setEdit] = useState(!p.chave_ok);
+  if (p.chave_ok && !edit) return (
+    <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+      <span className="mono muted">{p.chave} = ••••••••••</span>
+      <button className="btn ghost sm" disabled={disabled} onClick={() => setEdit(true)}>Trocar chave</button>
+      <button className="btn ghost sm" disabled={disabled} onClick={() => onSave("")}>Remover chave</button>
+    </div>
+  );
+  return (
+    <form className="row" style={{ alignItems: "flex-end" }} onSubmit={(e) => { e.preventDefault(); onSave(v.trim()); setV(""); setEdit(false); }}>
+      <label className="field">Chave de API {p.onde && <a href={p.onde} target="_blank" rel="noreferrer" className="faint" style={{ fontSize: ".8rem" }}>(pegar a chave)</a>}
+        <input type="password" autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} placeholder="cole aqui; fica só em infra/.env" />
+      </label>
+      <button className="btn" disabled={disabled || v.trim().length < 10}>{busy ? "Conferindo e reiniciando…" : "Salvar chave"}</button>
+      {p.chave_ok && <button type="button" className="btn ghost" onClick={() => setEdit(false)}>Cancelar</button>}
+    </form>
   );
 }

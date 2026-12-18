@@ -4,8 +4,8 @@ A fonte da verdade continua sendo `infra/gateway/config.yaml` (versionado): o pa
 marcadores `# >>> modelos` e `# <<< modelos` e reinicia o LiteLLM. Os gatos (chat e OpenHands) pedem o modelo pelo
 NOME do catálogo, então trocar ou somar provider não mexe neles.
 
-As chaves dos providers ficam em `infra/.env` (o dono coloca; o painel só confere se a variável está preenchida,
-nunca lê nem mostra o valor) e chegam ao container pelo docker-compose.yml.
+As chaves dos providers ficam em `infra/.env` (0600, ignorado pelo git). O dono cola a chave na tela Modelos: o painel
+confere no próprio provider, grava e reinicia o gateway; a API nunca devolve o valor, só se está configurada.
 """
 import re
 import subprocess
@@ -25,12 +25,18 @@ _GW = GATEWAY_URL.rsplit("/v1", 1)[0]
 # Para somar um provider: uma entrada aqui + a variável no docker-compose.yml (serviço litellm) e no .env.example.
 PROVIDERS = {
     "gemini": {"nome": "Google Gemini", "prefixo": "gemini/", "chave": "GEMINI_API_KEY",
+               "onde": "https://aistudio.google.com/apikey",
+               "testar": ("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", "x-goog-api-key"),
                "ajuda": "id do modelo como o Google chama, ex: gemini-2.5-flash"},
     "openrouter": {"nome": "OpenRouter", "prefixo": "openrouter/", "chave": "OPENROUTER_API_KEY",
+                   "onde": "https://openrouter.ai/keys",
+                   "testar": ("https://openrouter.ai/api/v1/key", "Authorization"),
                    "ajuda": "id do OpenRouter, ex: z-ai/glm-5.3:free (os que terminam em :free não cobram)",
                    "catalogo": "https://openrouter.ai/api/v1/models"},
 }
 NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{1,48}$")
+SECRET = re.compile(r"^[A-Za-z0-9_\-.:]{10,300}$")
+_env_dirty = False      # chave mudou no .env e o gateway ainda não foi recriado
 
 
 def _text() -> str:
@@ -85,7 +91,52 @@ def key_set(var: str) -> bool:
 
 def providers() -> list[dict]:
     return [{"id": k, "nome": p["nome"], "chave": p["chave"], "chave_ok": key_set(p["chave"]), "ajuda": p["ajuda"],
-             "tem_catalogo": "catalogo" in p} for k, p in PROVIDERS.items()]
+             "onde": p.get("onde", ""), "tem_catalogo": "catalogo" in p} for k, p in PROVIDERS.items()]
+
+
+def check_key(provider: str, value: str) -> None:
+    """Pergunta ao próprio provider se a chave vale (a chave só vai para o dono dela, no cabeçalho)."""
+    url, header = PROVIDERS[provider]["testar"]
+    try:
+        r = requests.get(url, headers={header: f"Bearer {value}" if header == "Authorization" else value}, timeout=15)
+    except requests.RequestException as e:
+        raise ValueError(f"não consegui falar com {PROVIDERS[provider]['nome']} para conferir a chave ({type(e).__name__})") from None
+    if r.status_code in (401, 403) or (r.status_code == 400 and "key" in r.text.lower()):
+        raise ValueError(f"{PROVIDERS[provider]['nome']} recusou a chave ({r.status_code}). Confira se copiou inteira.")
+    if not r.ok:
+        raise ValueError(f"{PROVIDERS[provider]['nome']} respondeu {r.status_code} ao conferir a chave")
+
+
+def set_key(provider: str, value: str, busy: bool) -> dict:
+    """Grava (ou apaga, com valor vazio) a chave do provider em infra/.env e recria o gateway."""
+    global _env_dirty
+    if provider not in PROVIDERS:
+        raise ValueError(f"provider desconhecido: {provider}")
+    value = (value or "").strip()
+    if value and not SECRET.match(value):
+        raise ValueError("isso não parece uma chave (sem espaços nem quebras de linha)")
+    if value:
+        check_key(provider, value)
+    else:
+        users = sorted({u for m in models() if m["provider"] == provider for u in _in_use(m["nome"])})
+        if users:
+            raise ValueError(f"sem essa chave os modelos de {PROVIDERS[provider]['nome']} param, e estão em uso por: {', '.join(users)}")
+    var = PROVIDERS[provider]["chave"]
+    lines = ENV_FILE.read_text().splitlines() if ENV_FILE.exists() else []
+    out, done = [], False
+    for line in lines:
+        if line.partition("=")[0].strip() == var:
+            line, done = f"{var}={value}", True
+        out.append(line)
+    if not done:
+        out.append(f"{var}={value}")
+    ENV_FILE.write_text("\n".join(out) + "\n")
+    ENV_FILE.chmod(0o600)
+    _env_dirty = True
+    if busy:
+        return {"ok": True, "aviso": "Chave salva. Tem card rodando, então o gateway não foi reiniciado: clique em Aplicar quando ele terminar."}
+    apply(False)
+    return {"ok": True, "aviso": "Chave salva e conferida; gateway reiniciado." if value else "Chave removida; gateway reiniciado."}
 
 
 def catalog(provider: str, only_free: bool = True) -> list[dict]:
@@ -166,6 +217,8 @@ def apply(busy: bool) -> dict:
                        cwd=INFRA, capture_output=True, text=True, timeout=180)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout)[-600:])
+    global _env_dirty
+    _env_dirty = False
     end = time.time() + 120
     while time.time() < end:
         try:
@@ -187,4 +240,4 @@ def view() -> dict:
         m["em_uso"] = _in_use(m["nome"])
         m["no_ar"] = serving is not None and m["nome"] in serving
     return {"providers": providers(), "modelos": items, "gateway_ok": serving is not None,
-            "pendente": serving is not None and {m["nome"] for m in items} != {s for s in serving if s != "mock"}}
+            "pendente": _env_dirty or serving is not None and {m["nome"] for m in items} != {s for s in serving if s != "mock"}}

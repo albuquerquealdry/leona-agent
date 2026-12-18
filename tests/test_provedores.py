@@ -69,3 +69,22 @@ def test_key_set_never_exposes_value(cfg):
 def test_apply_refuses_while_card_runs(cfg):
     with pytest.raises(ValueError, match="card"):
         provedores.apply(busy=True)
+
+
+def test_set_key_writes_env_and_never_returns_it(cfg, monkeypatch):
+    calls = []
+    monkeypatch.setattr(provedores, "check_key", lambda prov, v: calls.append(prov))
+    monkeypatch.setattr(provedores, "apply", lambda busy: {"ok": True})
+    r = provedores.set_key("openrouter", "sk-or-v1-abcdef123456", busy=False)
+    assert "sk-or" not in str(r) and calls == ["openrouter"]
+    env = provedores.ENV_FILE.read_text()
+    assert "OPENROUTER_API_KEY=sk-or-v1-abcdef123456" in env and "GEMINI_API_KEY=abc" in env
+    assert oct(provedores.ENV_FILE.stat().st_mode)[-3:] == "600"
+    assert {p["id"]: p["chave_ok"] for p in provedores.providers()}["openrouter"] is True
+    with pytest.raises(ValueError):
+        provedores.set_key("openrouter", "abc\nEVIL=1", busy=False)     # sem injetar linha no .env
+    provedores.set_key("openrouter", "", busy=True)                    # apagar não confere no provider
+    assert "OPENROUTER_API_KEY=\n" in provedores.ENV_FILE.read_text() and calls == ["openrouter"]
+    with pytest.raises(ValueError, match="em uso"):
+        provedores.set_key("gemini", "", busy=True)                    # gemini-flash está nos fallbacks
+    assert "GEMINI_API_KEY=abc" in provedores.ENV_FILE.read_text()
