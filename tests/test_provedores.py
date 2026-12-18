@@ -88,3 +88,19 @@ def test_set_key_writes_env_and_never_returns_it(cfg, monkeypatch):
     with pytest.raises(ValueError, match="em uso"):
         provedores.set_key("gemini", "", busy=True)                    # gemini-flash está nos fallbacks
     assert "GEMINI_API_KEY=abc" in provedores.ENV_FILE.read_text()
+
+
+def test_reserve(cfg):
+    cfg.write_text(cfg.read_text().replace("    - gemini-flash: [gemini-next]\n",
+        "    # >>> reservas (gerenciado pelo painel: tela Modelos)\n    - gemini-flash: [gemini-next]\n    # <<< reservas\n"))
+    provedores.add({"provider": "openrouter", "id": "z-ai/glm-5.3:free"})
+    provedores.add({"provider": "openrouter", "id": "openrouter/free", "nome": "or-free-auto"})
+    provedores.set_reserve("or-glm-5.3-free", "or-free-auto")
+    assert provedores.reserves() == {"gemini-flash": "gemini-next", "or-glm-5.3-free": "or-free-auto"}
+    with pytest.raises(ValueError):
+        provedores.set_reserve("or-glm-5.3-free", "or-glm-5.3-free")
+    with pytest.raises(ValueError, match="em uso"):
+        provedores.remove("or-free-auto")
+    provedores.set_reserve("or-glm-5.3-free", None)
+    assert provedores.reserves() == {"gemini-flash": "gemini-next"}
+    assert yaml.safe_load(cfg.read_text())["router_settings"]["fallbacks"] == [{"gemini-flash": ["gemini-next"]}]

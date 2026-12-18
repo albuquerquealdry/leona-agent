@@ -29,11 +29,12 @@ export default function ProjetoPage() {
     return () => clearInterval(t);
   }, [busy, load]);
   const running = !!p?.execucao.rodando;
-  useEffect(() => {   // os gatos falam sozinhos (card começou/terminou, app no ar): acompanha a cada 3 s rodando, 6 s parado
+  const thinking = p?.pensando ? cats[p.pensando] : null;   // gato respondendo em segundo plano
+  useEffect(() => {   // os gatos falam sozinhos (card começou/terminou, app no ar): 1,5 s pensando, 3 s rodando, 6 s parado
     if (busy) return;
-    const t = setInterval(load, running ? 3000 : 6000);
+    const t = setInterval(load, p?.pensando ? 1500 : running ? 3000 : 6000);
     return () => clearInterval(t);
-  }, [running, busy, load]);
+  }, [running, busy, load, p?.pensando]);
 
   const send = async (msg: string) => {
     if (!slug || !msg.trim() || busy) return;
@@ -90,7 +91,8 @@ export default function ProjetoPage() {
             )}
             {convo.map((m, i) => <Msg key={i} m={m} cat={who(m)} isLeader={m.quem === "lider"} />)}
             {busy && <div className="talk"><AgentCat a={target} size={44} mood="think" className="alive" /><div className="col"><span className="who">{target?.nick}</span><div className="bubble thinking"><span /><span /><span /></div></div></div>}
-            {!busy && asking && <QuickReplies m={asking} nick={cats[asking.quem]?.nick ?? asking.quem} onSend={send} onFill={setText} />}
+            {!busy && thinking && <div className="talk"><AgentCat a={thinking} size={44} mood="think" className="alive" /><div className="col"><span className="who">{thinking.nick}</span><div className="bubble thinking"><span /><span /><span /></div></div></div>}
+            {!busy && !thinking && asking && <QuickReplies m={asking} nick={cats[asking.quem]?.nick ?? asking.quem} onSend={send} onFill={setText} />}
             <AutoScroll dep={convo.length + (busy ? 1 : 0)} />
           </div>
           {p.app?.subindo && (

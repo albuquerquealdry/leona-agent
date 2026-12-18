@@ -15,7 +15,7 @@ export type Projeto = {
   slug: string; nome: string; lider: string; etapa: Etapa; criado: string; atualizado: string; custo: number;
   resumo: { problema: string; objetivo: string; publico: string; stack: string; fora_do_escopo: string; notas: string };
   segmentos: Segmento[]; lacunas: { especialidade: string; motivo: string }[]; cards: Card[]; conversa: Fala[];
-  problemas: string[]; ordem: string[]; execucao: Execucao; chat: Fala[]; app: { card: string; url: string | null; subindo?: boolean } | null;
+  problemas: string[]; ordem: string[]; execucao: Execucao; chat: Fala[]; app: { card: string; url: string | null; subindo?: boolean } | null; pensando?: string | null;
 };
 export type ProjetoItem = { slug: string; nome: string; lider: string; etapa: Etapa; atualizado: string; custo: number; segmentos: number; cards: number; objetivo: string };
 
@@ -27,6 +27,6 @@ export type ExecCard = {
 };
 export type Execucao = { repo: string; cards: Record<string, ExecCard>; proximo: string | null; rodando: string | null; feitos: number; total: number; custo: number };
 export type Provider = { id: string; nome: string; chave: string; chave_ok: boolean; ajuda: string; onde: string; tem_catalogo: boolean };
-export type Modelo = { nome: string; provider: string; id: string; gratis: boolean; em_uso: string[]; no_ar: boolean };
+export type Modelo = { nome: string; provider: string; id: string; gratis: boolean; em_uso: string[]; no_ar: boolean; reserva: string | null };
 export type Provedores = { providers: Provider[]; modelos: Modelo[]; gateway_ok: boolean; pendente: boolean };
 export type CatalogoItem = { id: string; nome: string; contexto: number | null; ferramentas: boolean; gratis: boolean; sugestao: string };

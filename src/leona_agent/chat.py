@@ -86,7 +86,7 @@ def pending_cat(p: dict) -> str | None:
     return last["quem"] if last.get("pergunta") or last["texto"].rstrip().endswith("?") else None
 
 
-def route(slug: str, text: str, *, chat=None) -> dict:
+def route(slug: str, text: str, *, chat=None, background: bool = False) -> dict:
     """Para onde vai a mensagem do dono: um gato citado, o gato que acabou de perguntar, ou o líder."""
     p = projetos.load(slug)
     agents = list_agents()
@@ -95,10 +95,10 @@ def route(slug: str, text: str, *, chat=None) -> dict:
     team_cited = [n for n in cited if n != lider]
     kw = {"chat": chat} if chat else {}
     if team_cited:
-        return cat_turn(slug, team_cited[0], text, **kw)
+        return cat_turn(slug, team_cited[0], text, background=background, **kw)
     who = None if lider in cited else pending_cat(p)
     if who:
-        return cat_turn(slug, who, text, **kw)
+        return cat_turn(slug, who, text, background=background, **kw)
     return planner.turn(slug, text, **kw)
 
 
@@ -284,13 +284,42 @@ def make_call_tool(slug: str, agent: Agent, owner_text: str, log: list):
     return call
 
 
-def cat_turn(slug: str, name: str, text: str, *, chat=None) -> dict:
+THINKING: dict[str, str] = {}     # slug -> gato respondendo agora (o painel mostra "pensando…")
+
+
+def _model_error(agent: Agent, e: Exception) -> str:
+    msg = str(e)
+    if "429" in msg or "RateLimit" in type(e).__name__ or "rate-limit" in msg.lower():
+        return (f"O meu cérebro ({agent.model}) está sem fôlego agora: o provider limitou as chamadas (429). "
+                "Tenta de novo daqui a pouco, ou põe um modelo reserva para ele na tela Modelos.")
+    return f"Não consegui responder agora ({type(e).__name__}: {msg[:200]}). Tenta de novo."
+
+
+def cat_turn(slug: str, name: str, text: str, *, chat=None, background: bool = False) -> dict:
     chat = chat or llm.chat
     agents = {a.name: a for a in list_agents()}
     agent = agents.get(name)
     if not agent:
         raise ValueError(f"o gato {name} não existe")
     post(slug, "voce", text, para=name)
+    if background:     # o painel não fica preso esperando o modelo (modelo grátis pode demorar ou estourar cota)
+        THINKING[slug] = name
+        threading.Thread(target=_answer, args=(slug, agent, text, chat), daemon=True).start()
+        return projetos.load(slug)
+    _answer(slug, agent, text, chat)
+    return projetos.load(slug)
+
+
+def _answer(slug: str, agent: Agent, text: str, chat) -> None:
+    name = agent.name
+    try:
+        _answer_inner(slug, agent, text, chat)
+    finally:
+        THINKING.pop(slug, None)
+
+
+def _answer_inner(slug: str, agent: Agent, text: str, chat) -> None:
+    name = agent.name
     p = projetos.load(slug)
     mine = [m for m in messages(slug) if m["quem"] == name or m.get("para") == name][-HISTORY:]
     history = [{"role": "user" if m["quem"] == "voce" else "assistant", "content": m["texto"]} for m in mine]
@@ -302,12 +331,11 @@ def cat_turn(slug: str, name: str, text: str, *, chat=None) -> dict:
     except llm.BudgetExceeded as e:
         texto, custo = f"Parei: {e}", 0.0
     except Exception as e:  # noqa: BLE001
-        texto, custo = f"Não consegui responder agora ({type(e).__name__}: {str(e)[:200]}). Tenta de novo.", 0.0
+        texto, custo = _model_error(agent, e), 0.0
     post(slug, name, texto, acoes=log, custo=custo)
     p = projetos.load(slug)
     p["custo"] = round(p.get("custo", 0.0) + custo, 6)
     projetos.save(p)
-    return projetos.load(slug)
 
 
 # ---------- avisos automáticos da execução ----------

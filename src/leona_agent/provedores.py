@@ -20,6 +20,7 @@ INFRA = ROOT / "infra"
 CONFIG = INFRA / "gateway" / "config.yaml"
 ENV_FILE = INFRA / ".env"
 START, END = "  # >>> modelos (gerenciado pelo painel: tela Modelos)", "  # <<< modelos"
+FB_START, FB_END = "    # >>> reservas (gerenciado pelo painel: tela Modelos)", "    # <<< reservas"
 _GW = GATEWAY_URL.rsplit("/v1", 1)[0]
 
 # Para somar um provider: uma entrada aqui + a variável no docker-compose.yml (serviço litellm) e no .env.example.
@@ -43,11 +44,11 @@ def _text() -> str:
     return CONFIG.read_text()
 
 
-def _region(text: str) -> tuple[int, int]:
-    a, b = text.find(START), text.find(END)
+def _region(text: str, start: str = START, end: str = END) -> tuple[int, int]:
+    a, b = text.find(start), text.find(end)
     if a < 0 or b < a:
-        raise RuntimeError(f"marcadores de modelos não encontrados em {CONFIG}")
-    return a + len(START) + 1, b
+        raise RuntimeError(f"marcadores '{start.strip()}' não encontrados em {CONFIG}")
+    return a + len(start) + 1, b
 
 
 def models() -> list[dict]:
@@ -76,6 +77,34 @@ def _write(items: list[dict]) -> None:
 
 def _fallbacks() -> list[dict]:
     return (yaml.safe_load(_text()).get("router_settings") or {}).get("fallbacks") or []
+
+
+def reserves() -> dict[str, str]:
+    """modelo -> reserva (o gateway desvia para ela quando o modelo falha: 429, 503, timeout)."""
+    out = {}
+    for rule in _fallbacks():
+        for k, v in rule.items():
+            if v:
+                out[k] = v[0]
+    return out
+
+
+def set_reserve(name: str, reserve: str | None) -> dict:
+    """Define (ou tira, com vazio) a reserva de um modelo. Escreve só o trecho entre os marcadores de reservas."""
+    names = {m["nome"] for m in models()}
+    if name not in names:
+        raise FileNotFoundError(f"modelo {name} não existe")
+    if reserve and (reserve not in names or reserve == name):
+        raise ValueError("a reserva precisa ser outro modelo da lista")
+    rules = reserves()
+    if reserve:
+        rules[name] = reserve
+    else:
+        rules.pop(name, None)
+    text = _text()
+    a, b = _region(text, FB_START, FB_END)
+    CONFIG.write_text(text[:a] + "".join(f"    - {k}: [{v}]\n" for k, v in rules.items()) + text[b:])
+    return {"ok": True}
 
 
 def key_set(var: str) -> bool:
@@ -236,7 +265,9 @@ def view() -> dict:
     except Exception:  # noqa: BLE001
         serving = None
     items = models()
+    rs = reserves()
     for m in items:
+        m["reserva"] = rs.get(m["nome"])
         m["em_uso"] = _in_use(m["nome"])
         m["no_ar"] = serving is not None and m["nome"] in serving
     return {"providers": providers(), "modelos": items, "gateway_ok": serving is not None,

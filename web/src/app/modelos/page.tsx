@@ -49,6 +49,12 @@ export default function Modelos() {
                 {!m.no_ar && data.gateway_ok && <span className="tag strong">falta aplicar</span>}
                 <span className="faint" style={{ fontSize: ".84rem" }}>{m.em_uso.length ? `usado por ${m.em_uso.join(", ")}` : "ninguém usa"}</span>
                 <span style={{ flex: 1 }} />
+                <label className="faint" style={{ fontSize: ".84rem", display: "flex", gap: 6, alignItems: "center" }}>se falhar, usa
+                  <select value={m.reserva ?? ""} disabled={!!busy} onChange={(e) => run(`fb-${m.nome}`, `/api/provedores/modelos/${m.nome}/reserva`, { reserva: e.target.value })}>
+                    <option value="">nenhum (avisa no chat)</option>
+                    {data.modelos.filter((o) => o.nome !== m.nome).map((o) => <option key={o.nome} value={o.nome}>{o.nome}{o.gratis ? " (grátis)" : ""}</option>)}
+                  </select>
+                </label>
                 <button className="btn ghost sm" disabled={!!busy || m.em_uso.length > 0} title={m.em_uso.length ? "troque o modelo de quem usa antes" : ""}
                   onClick={() => run(`rm-${m.nome}`, `/api/provedores/modelos/${m.nome}/apagar`)}>Remover</button>
               </div>

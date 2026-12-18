@@ -60,7 +60,7 @@ def project_view(p: dict) -> dict:
     except Exception:  # noqa: BLE001 - docker fora do ar não pode derrubar a tela
         app = None
     return {**p, "problemas": projetos.problemas(p, team), "ordem": projetos.ordem(p), "execucao": execucao.view(p),
-            "chat": chat.timeline(p), "app": app}
+            "chat": chat.timeline(p), "app": app, "pensando": chat.THINKING.get(p["slug"])}
 
 
 def make_handler(port: int):
@@ -167,6 +167,15 @@ def make_handler(port: int):
                     r = provedores.add(body)
                     return {**provedores.view(), "aviso": r["aviso"] or live_now(), "novo": r["nome"]}
                 return self._run(add)
+            if m := re.fullmatch(r"/api/provedores/modelos/([a-z0-9.-]+)/reserva", route):
+                def reserve():
+                    provedores.set_reserve(m[1], str(body.get("reserva") or "") or None)
+                    try:   # a chave virtual de cada gato precisa liberar a reserva, senão o gateway recusa o desvio
+                        keys.sync_all()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    return {**provedores.view(), "aviso": live_now()}
+                return self._run(reserve)
             if m := re.fullmatch(r"/api/provedores/modelos/([a-z0-9.-]+)/apagar", route):
                 def rm():
                     provedores.remove(m[1])
@@ -193,7 +202,7 @@ def make_handler(port: int):
                     text = str(body.get("texto", "")).strip()
                     if not text:
                         raise ValueError("escreva alguma coisa")
-                    return project_view(chat.route(m[1], text))
+                    return project_view(chat.route(m[1], text, background=True))
                 return self._run(talk)
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/pronto", route):
                 def ready():

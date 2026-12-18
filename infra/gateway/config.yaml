@@ -27,6 +27,18 @@ model_list:
     litellm_params:
       model: openrouter/liquid/lfm-3-1.7b:free
       api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: or-toolcall-free
+    litellm_params:
+      model: openrouter/scaledown/toolcall:free
+      api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: or-free-auto
+    litellm_params:
+      model: openrouter/openrouter/free
+      api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: or-nemotron-3.5-lightning-free
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3.5-lightning:free
+      api_key: os.environ/OPENROUTER_API_KEY
   # <<< modelos
 
 # Fallback: se um modelo falhar (503, cota, timeout), o gateway tenta o próximo automaticamente, sem o agente saber.
@@ -35,8 +47,11 @@ router_settings:
   num_retries: 2
   timeout: 120
   fallbacks:
+    # >>> reservas (gerenciado pelo painel: tela Modelos)
     - gemini-flash: [gemini-next]
     - gemini-next: [gemini-flash]
+    - or-glm-5.3-free: [or-free-auto]
+    # <<< reservas
 
 litellm_settings:
   # Clientes no estilo OpenAI (ex: OpenHands) mandam parâmetros que o Gemini não aceita (prompt_cache_key).
