@@ -7,6 +7,7 @@ const icon = (d: string) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d=
 const NAV = [
   { href: "/", label: "Projetos", d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 11h18", match: ["/projeto"] },
   { href: "/gatos/", label: "Gatos", d: "M5 11c0-3.4 2.7-6 7-6s7 2.6 7 6v3c0 2.8-3 5-7 5s-7-2.2-7-5zM5 8 4 4l4 2M19 8l1-4-4 2M9.5 12v1M14.5 12v1", match: [] },
+  { href: "/modelos/", label: "Modelos", d: "M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3M6 6h12v12H6zM10 10h4v4h-4z", match: [] },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {

@@ -8,8 +8,9 @@ model_list:
       api_key: fake
       mock_response: "ok, o gateway respondeu"
 
-  # Por enquanto só Gemini. Para somar outro provider, adicionar um bloco aqui
-  # (e a chave em infra/.env + docker-compose.yml) sem mexer nos agentes.
+  # Providers e modelos: edite pela tela Modelos do painel (ele reescreve só o trecho abaixo e reinicia o gateway),
+  # ou à mão aqui mesmo. Chaves em infra/.env; somar provider novo = PROVIDERS em src/leona_agent/provedores.py.
+  # >>> modelos (gerenciado pelo painel: tela Modelos)
   - model_name: gemini-flash
     litellm_params:
       model: gemini/gemini-2.5-flash
@@ -18,6 +19,7 @@ model_list:
     litellm_params:
       model: gemini/gemini-3.8-flash
       api_key: os.environ/GEMINI_API_KEY
+  # <<< modelos
 
 # Fallback: se um modelo falhar (503, cota, timeout), o gateway tenta o próximo automaticamente, sem o agente saber.
 # Quando houver um segundo provider, o ideal é cruzar providers (ex: gemini-flash -> claude-haiku).

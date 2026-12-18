@@ -133,6 +133,7 @@ function Editor({ initial, meta, models, modelsErr, onDone }: { initial: Draft; 
               </label>
             </div>
             {modelsErr && <span className="warn-line">{modelsErr}</span>}
+            <span className="faint" style={{ fontSize: ".8rem" }}>Quer outro provider ou modelo (ex: os grátis do OpenRouter)? Adicione na tela <a href="/modelos/">Modelos</a>.</span>
             <label className="field">O que ele faz, em uma frase<input value={d.role} onChange={(e) => set("role", e.target.value)} placeholder={d.papel === "lider" ? "Transforma ideias em projetos com cards prontos" : "APIs e banco de dados em Python"} /></label>
             <label className="field">Jeito dele (personalidade)<textarea className="prose" rows={2} value={d.personality} onChange={(e) => set("personality", e.target.value)} placeholder="ex: Direto, pergunta pouco e propõe cedo." /></label>
           </div>

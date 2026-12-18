@@ -26,3 +26,7 @@ export type ExecCard = {
   arquivos?: { status: string; arquivo: string }[]; custo?: number; ao_vivo?: string[]; historico?: Tentativa[];
 };
 export type Execucao = { repo: string; cards: Record<string, ExecCard>; proximo: string | null; rodando: string | null; feitos: number; total: number; custo: number };
+export type Provider = { id: string; nome: string; chave: string; chave_ok: boolean; ajuda: string; tem_catalogo: boolean };
+export type Modelo = { nome: string; provider: string; id: string; gratis: boolean; em_uso: string[]; no_ar: boolean };
+export type Provedores = { providers: Provider[]; modelos: Modelo[]; gateway_ok: boolean; pendente: boolean };
+export type CatalogoItem = { id: string; nome: string; contexto: number | null; ferramentas: boolean; gratis: boolean; sugestao: string };

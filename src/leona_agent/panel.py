@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
 
-from . import agents, apps, chat, execucao, keys, planner, projetos
+from . import agents, apps, chat, execucao, keys, planner, projetos, provedores
 from .config import GATEWAY_KEY, GATEWAY_URL, ROOT
 
 WEB = ROOT / "web" / "out"   # gerado por `npm run build` em web/ (Next.js, export estático)
@@ -119,6 +119,10 @@ def make_handler(port: int):
                 return self._run(meta)
             if route == "/api/modelos":
                 return self._run(models)
+            if route == "/api/provedores":
+                return self._run(provedores.view)
+            if m := re.fullmatch(r"/api/provedores/([a-z0-9-]+)/catalogo", route):
+                return self._run(lambda: provedores.catalog(m[1], "todos" not in self.path))
             if route == "/api/agentes":
                 return self._run(lambda: [agents.to_dict(a) for a in agents.list_agents()])
             if m := re.fullmatch(r"/api/agentes/([a-z0-9-]+)", route):
@@ -150,6 +154,15 @@ def make_handler(port: int):
             route = self.path
             if route == "/api/agentes":
                 return self._run(lambda: save_agent(body))
+            if route == "/api/provedores/modelos":
+                def add():
+                    r = provedores.add(body)
+                    return {**provedores.view(), "aviso": r["aviso"], "novo": r["nome"]}
+                return self._run(add)
+            if m := re.fullmatch(r"/api/provedores/modelos/([a-z0-9.-]+)/apagar", route):
+                return self._run(lambda: (provedores.remove(m[1]), provedores.view())[1])
+            if route == "/api/provedores/aplicar":
+                return self._run(lambda: (provedores.apply(bool(execucao._running)), provedores.view())[1])
             if m := re.fullmatch(r"/api/agentes/([a-z0-9-]+)/apagar", route):
                 return self._run(lambda: (agents.delete_agent(m[1]), {"ok": True})[1])
             if route == "/api/projetos":
