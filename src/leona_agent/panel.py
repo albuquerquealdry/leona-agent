@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
 
-from . import agents, apps, chat, execucao, keys, ops, planner, projetos, provedores, skills
+from . import agents, alvos, apps, chat, execucao, keys, ops, planner, projetos, provedores, skills
 from .config import GATEWAY_KEY, GATEWAY_URL, ROOT
 
 WEB = ROOT / "web" / "out"   # gerado por `npm run build` em web/ (Next.js, export estático)
@@ -60,7 +60,7 @@ def project_view(p: dict) -> dict:
     except Exception:  # noqa: BLE001 - docker fora do ar não pode derrubar a tela
         app = None
     return {**p, "problemas": projetos.problemas(p, team), "ordem": projetos.ordem(p), "execucao": execucao.view(p),
-            "chat": chat.timeline(p), "app": app, "pensando": chat.THINKING.get(p["slug"])}
+            "chat": chat.timeline(p), "app": app, "pensando": chat.THINKING.get(p["slug"]), "alvos": alvos.public(p)}
 
 
 def make_handler(port: int):
@@ -131,6 +131,8 @@ def make_handler(port: int):
                 return self._run(provedores.view)
             if route == "/api/ops/chave":
                 return self._run(lambda: {"chave": ops.public_key()})
+            if route == "/api/alvos/tipos":
+                return self._run(alvos.tipos_view)
             if route == "/api/skills":
                 return self._run(skills.list_with_users)
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/ops", route):
@@ -174,6 +176,12 @@ def make_handler(port: int):
                 return self._run(lambda: skills.save(body))
             if m := re.fullmatch(r"/api/skills/([a-z0-9-]+)/apagar", route):
                 return self._run(lambda: (skills.delete(m[1]), {"ok": True})[1])
+            if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/alvos", route):
+                return self._run(lambda: (alvos.save(m[1], body), project_view(projetos.load(m[1])))[1])
+            if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/alvos/([a-z0-9-]+)/apagar", route):
+                return self._run(lambda: (alvos.remove(m[1], m[2]), project_view(projetos.load(m[1])))[1])
+            if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/alvos/([a-z0-9-]+)/testar", route):
+                return self._run(lambda: alvos.test(m[1], m[2]))
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/hosts", route):
                 return self._run(lambda: (ops.save_host(m[1], body), project_view(projetos.load(m[1])))[1])
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/hosts/([a-z0-9-]+)/apagar", route):

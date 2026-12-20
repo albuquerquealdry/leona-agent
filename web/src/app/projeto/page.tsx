@@ -229,7 +229,7 @@ function Plan({ p, cats, onReady, onAsk, onChange }: { p: Projeto; cats: Record<
         </div>
       </div>
 
-      {(team.some((a) => a.especialidade === "sre" || a.especialidade === "redes") || (p.ambiente?.hosts?.length ?? 0) > 0) && <Ambiente p={p} onChange={onChange} />}
+      {(team.some((a) => a.especialidade === "sre" || a.especialidade === "redes") || (p.ambiente?.hosts?.length ?? 0) > 0 || (p.alvos?.length ?? 0) > 0) && <Ambiente p={p} onChange={onChange} />}
 
       {p.etapa === "pronto" || p.execucao.feitos > 0 ? <ExecBar p={p} cats={cats} onOpen={setOpen} onChange={onChange} /> : <ReadyBar p={p} onReady={onReady} onAsk={onAsk} />}
       {openCard && <CardDrawer p={p} c={openCard} cat={cats[openCard.responsavel]} onClose={() => setOpen(null)} onChange={onChange} />}

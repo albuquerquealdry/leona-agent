@@ -1,0 +1,147 @@
+import json
+import subprocess
+
+import pytest
+
+from leona_agent import agents, alvos, iac, ops
+from leona_agent import execucao as E
+from leona_agent import projetos as P
+
+PVE = {"tipo": "proxmox", "nome": "proxmox-casa", "url": "https://10.0.0.50:8006", "no": "pve",
+       "token_id": "leona@pve!leona", "token_secret": "s3cr3t-token-value", "inseguro": "sim"}
+
+
+@pytest.fixture
+def ops_project(team):
+    agents.save_agent(agents.validate(dict(name="novelo", nick="Novelo", especialidade="sre", model="m")))
+    team = {a.name: a for a in agents.team()}
+    p = P.new("Infra", "mapa")
+    P.atualizar_resumo(p, objetivo="subir um container")
+    P.salvar_segmento(p, team, nome="Ambiente", time=["novelo"])
+    P.salvar_card(p, team, segmento="S1", titulo="CT do app", criterios=["CT criado"], responsavel="novelo")
+    P.marcar_pronto(p, team)
+    P.save(p)
+    monkeypatch_info = alvos.INFO
+    monkeypatch_info[f"{p['slug']}/proxmox-casa"] = {"templates": ["local:vztmpl/debian-12.tar.zst"], "ids_em_uso": [100, 101]}
+    return p["slug"]
+
+
+def test_target_secrets_never_leave_the_vault(ops_project):
+    alvos.save(ops_project, PVE)
+    p = P.load(ops_project)
+    assert "s3cr3t" not in json.dumps(p) and "s3cr3t" not in json.dumps(alvos.public(p))
+    assert alvos.public(p)[0]["segredos_ok"] == {"token_secret": True}
+    assert oct(alvos.VAULT.stat().st_mode)[-3:] == "600"
+    alvos.save(ops_project, {**PVE, "token_secret": "", "no": "pve2"})        # editar sem redigitar o segredo mantém
+    assert alvos.secrets_of(ops_project, "proxmox-casa")["token_secret"] == "s3cr3t-token-value"
+    env = alvos.env_for(ops_project)
+    assert env["PROXMOX_VE_API_TOKEN"] == "leona@pve!leona=s3cr3t-token-value" and env["PROXMOX_VE_INSECURE"] == "true"
+    for bad in [{**PVE, "url": "http://10.0.0.50:8006"}, {**PVE, "nome": "X Y"}, {**PVE, "tipo": "aws"}]:
+        with pytest.raises(ValueError):
+            alvos.save(ops_project, bad)
+    with pytest.raises(ValueError, match="Segredo"):
+        alvos.save(ops_project, {**PVE, "nome": "outro", "token_secret": ""})
+    alvos.remove(ops_project, "proxmox-casa")
+    assert alvos.secrets_of(ops_project, "proxmox-casa") == {}
+
+
+def test_scrub_hides_secrets():
+    env = {"PROXMOX_VE_API_TOKEN": "leona@pve!leona=s3cr3t-token-value"}
+    assert "s3cr3t" not in iac._scrub("erro: token leona@pve!leona=s3cr3t-token-value / s3cr3t-token-value", env)
+
+
+def test_ops_task_teaches_iac_without_credentials(ops_project):
+    alvos.save(ops_project, PVE)
+    ops.ensure_key()
+    p = P.load(ops_project)
+    task = E.task_for(p, p["cards"][0], {})
+    assert "OpenTofu" in task and 'source  = "bpg/proxmox"' in task and 'version = "0.127.0"' in task
+    assert "debian-12" in task and "100, 101" in task and "leona_hosts" in task and "ssh-ed25519" in task
+    assert "s3cr3t" not in task
+
+
+def fake_tofu(calls, apply_ok=True):
+    def tofu(slug, work, args, timeout=0):
+        calls.append(args[0])
+        if args[0] == "plan":
+            (work / "plan.bin").write_text("x")
+            return 2, "Plan: 1 to add"
+        if args[0] == "show" and "-json" in args:
+            return 0, json.dumps({"resource_changes": [{"address": "proxmox_virtual_environment_container.app", "change": {"actions": ["create"]}}]})
+        if args[0] == "apply":
+            return (0, "Apply complete! Resources: 1 added.") if apply_ok else (1, "Error: vmid 101 already exists")
+        if args[0] == "output":
+            return 0, json.dumps({"leona_hosts": {"value": [{"nome": "ct-app", "endereco": "10.0.0.61", "usuario": "root"}]}})
+        return 0, "ok"
+    return tofu
+
+
+def test_iac_card_plan_then_apply_on_approve(ops_project, monkeypatch):
+    alvos.save(ops_project, PVE)
+    calls = []
+    monkeypatch.setattr(iac, "_tofu", fake_tofu(calls))
+
+    def run(agent, repo, task, log):
+        (repo / "infra").mkdir(exist_ok=True)
+        (repo / "infra" / "main.tf").write_text('resource "proxmox_virtual_environment_container" "app" {}\n')
+        return True, "escrevi o CT"
+    monkeypatch.setattr(E, "run_card", run)
+    v = E.start(ops_project, background=False)
+    c = v["cards"]["C1"]
+    assert c["status"] == "revisar" and c["iac"]["ok"] and c["iac"]["mudancas"]["criar"] == ["proxmox_virtual_environment_container.app"]
+    assert "1 para criar" in c["resultado"] and "apply" not in calls      # nada aplicado antes do dono aprovar
+    work = iac.workdir(ops_project, "C1")
+    assert (work / "main.tf").exists() and "/state/terraform.tfstate" in (work / "_leona_backend_override.tf").read_text()
+    v = E.approve(ops_project, "C1")
+    assert calls[-2:] == ["apply", "output"] and v["cards"]["C1"]["status"] == "feito"
+    assert [(h["nome"], h["endereco"]) for h in ops.hosts(P.load(ops_project))] == [("ct-app", "10.0.0.61")]
+    assert (E.repo_of(P.load(ops_project)) / "infra" / "main.tf").exists()   # código juntado só depois do apply
+
+
+def test_failed_apply_does_not_merge(ops_project, monkeypatch):
+    alvos.save(ops_project, PVE)
+    monkeypatch.setattr(iac, "_tofu", fake_tofu([], apply_ok=False))
+
+    def run(agent, repo, task, log):
+        (repo / "infra").mkdir(exist_ok=True)
+        (repo / "infra" / "main.tf").write_text("# ct\n")
+        return True, "ok"
+    monkeypatch.setattr(E, "run_card", run)
+    E.start(ops_project, background=False)
+    with pytest.raises(ValueError, match="apply falhou"):
+        E.approve(ops_project, "C1")
+    st = E.state(ops_project)["C1"]
+    assert st["status"] == "revisar" and st["iac"]["aplicado"] is False and "vmid 101" in st["iac"]["saida_apply"]
+    repo = E.repo_of(P.load(ops_project))
+    assert not (repo / "infra").exists()                                     # main intacta
+
+
+def test_worker_stops_if_card_was_killed_outside(team, monkeypatch):
+    from tests.test_execucao import _ready_project
+    p = _ready_project(team)
+
+    def run(agent, repo, task, log):
+        E._set(p["slug"], "C1", status="falhou", resultado="o painel reiniciou")   # recover() de outro painel
+        (repo / "x.py").write_text("x")
+        return True, "fiz"
+    monkeypatch.setattr(E, "run_card", run)
+    E.start(p["slug"], background=False)
+    st = E.state(p["slug"])["C1"]
+    assert st["status"] == "falhou" and st["resultado"] == "o painel reiniciou"   # não sobrescreveu com erro de git
+
+
+def test_ops_cat_turns_request_into_iac_card(ops_project, monkeypatch):
+    from leona_agent import chat
+    team = {a.name: a for a in agents.list_agents()}
+    log = []
+    call = chat.make_call_tool(ops_project, team["novelo"], "cria um container debian pro app", log)
+    assert "alvo" in call("criar_card_iac", {"titulo": "CT", "descricao": "x", "criterios": ["ok"]})   # sem alvo cadastrado
+    alvos.save(ops_project, PVE)
+    r = call("criar_card_iac", {"titulo": "Container do app", "descricao": "debian-12, 2 GB, 10.0.0.61", "criterios": ["CT 102 rodando"]})
+    assert r.startswith("card C2 criado para você") and "card=C2." in r
+    p = P.load(ops_project)
+    c = next(x for x in p["cards"] if x["id"] == "C2")
+    assert c["responsavel"] == "novelo" and p["etapa"] == "pronto"               # projeto continua pronto para executar
+    assert call("criar_card_iac", {"titulo": "x", "descricao": "x", "criterios": ["x"]}).startswith("card C3")
+    pipoca_call = chat.make_call_tool(ops_project, team["pipoca"], "cria", [])
+    assert pipoca_call("criar_card_iac", {"titulo": "x", "descricao": "x", "criterios": ["x"]}).startswith("ERRO")

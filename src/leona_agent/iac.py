@@ -1,0 +1,157 @@
+"""IaC do time de operações: plan na revisão, apply ao aprovar (OpenTofu, imagem leona-tofu).
+
+- O código mora no repo do projeto, em infra/ (o OpenHands escreve; ele NUNCA recebe credencial).
+- O leona exporta o infra/ da branch do card para dados/infra/<slug>/cards/<card>/ e roda o tofu num container:
+  sem capabilities, sem root, só esse diretório + o state + o cache de providers montados.
+- Credenciais dos alvos (alvos.env_for) vão por variável de ambiente pelo NOME (-e K), nunca na linha de comando.
+- O state fica em dados/infra/<slug>/state/ (fora do git: tem segredo e IDs reais). Um apply por projeto por vez.
+- Aprovar aplica EXATAMENTE o plano salvo na revisão (plan.bin); se a infra mudou desde então o apply recusa.
+- Se o código tiver `output "leona_hosts"` (lista de {nome, endereco, usuario, porta?}), as máquinas criadas entram no
+  inventário do projeto e o time já consegue entrar nelas por SSH.
+"""
+import json
+import os
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+
+from . import alvos
+from .config import DATA_DIR
+
+IMAGE = "leona-tofu:1.13.12"
+TIMEOUT = 15 * 60
+_locks: dict[str, threading.Lock] = {}
+
+
+def _base(slug: str) -> Path:
+    return DATA_DIR / "infra" / slug
+
+
+def workdir(slug: str, card: str) -> Path:
+    return _base(slug) / "cards" / card
+
+
+def touches_iac(files: list[str]) -> bool:
+    return any(f.startswith("infra/") and f.endswith((".tf", ".tofu", ".tfvars")) for f in files)
+
+
+def _export(repo: Path, ref: str, dest: Path) -> None:
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    archive = subprocess.run(["git", "-C", str(repo), "archive", ref, "infra"], capture_output=True, check=True).stdout
+    subprocess.run(["tar", "-x", "-C", str(dest), "--strip-components", "1"], input=archive, check=True)
+    # o state é do leona, não do código: sobrescreve qualquer backend que o gato tenha escrito
+    (dest / "_leona_backend_override.tf").write_text('terraform {\n  backend "local" {\n    path = "/state/terraform.tfstate"\n  }\n}\n')
+
+
+def _tofu(slug: str, work: Path, args: list[str], timeout: int = TIMEOUT) -> tuple[int, str]:
+    state, cache = _base(slug) / "state", DATA_DIR / "infra" / "_plugins"
+    state.mkdir(parents=True, exist_ok=True)
+    cache.mkdir(parents=True, exist_ok=True)
+    env = alvos.env_for(slug)
+    argv = ["docker", "run", "--rm", "--init", "--label", "leona.iac=1", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--memory", "1g", "--pids-limit", "256", "--user", "1000:1000",
+            "-v", f"{work.resolve()}:/work", "-v", f"{state.resolve()}:/state", "-v", f"{cache.resolve()}:/cache",
+            "-e", "TF_PLUGIN_CACHE_DIR=/cache", "-e", "TF_IN_AUTOMATION=1", "-e", "HOME=/tmp", "-e", "TF_INPUT=0"]
+    for k in env:
+        argv += ["-e", k]
+    proc_env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), **env}
+    if os.environ.get("DOCKER_HOST"):
+        proc_env["DOCKER_HOST"] = os.environ["DOCKER_HOST"]
+    try:
+        r = subprocess.run(argv + [IMAGE, *args], capture_output=True, text=True, timeout=timeout, env=proc_env)
+    except subprocess.TimeoutExpired:
+        return 124, f"o tofu passou de {timeout // 60} min e foi interrompido"
+    return r.returncode, _scrub(r.stdout + r.stderr, env)
+
+
+def _scrub(text: str, env: dict) -> str:
+    """Nunca deixa segredo sair em log/tela, mesmo que o provider imprima."""
+    for v in env.values():
+        if v and len(v) > 6:
+            text = text.replace(v, "***")
+            if "=" in v:
+                text = text.replace(v.split("=", 1)[1], "***")
+    return text
+
+
+def _summary(work: Path, slug: str) -> dict:
+    code, out = _tofu(slug, work, ["show", "-json", "plan.bin"], timeout=120)
+    acts = {"criar": [], "mudar": [], "destruir": [], "recriar": []}
+    if code == 0:
+        try:
+            for rc in json.loads(out[out.index("{"):]).get("resource_changes", []):
+                a = rc["change"]["actions"]
+                key = ("recriar" if "delete" in a and "create" in a else "criar" if a == ["create"] else
+                       "destruir" if a == ["delete"] else "mudar" if a == ["update"] else None)
+                if key:
+                    acts[key].append(rc["address"])
+        except (ValueError, KeyError):
+            pass
+    return acts
+
+
+def plan(slug: str, repo: Path, ref: str, card: str) -> dict:
+    """Roda init + plan e guarda o plan.bin. Devolve {ok, texto, mudancas, destroi}."""
+    work = workdir(slug, card)
+    with _locks.setdefault(slug, threading.Lock()):
+        _export(repo, ref, work)
+        code, out = _tofu(slug, work, ["init", "-input=false", "-no-color"])
+        if code != 0:
+            return {"ok": False, "texto": "tofu init falhou:\n" + out[-6000:], "mudancas": {}, "destroi": False}
+        code, out = _tofu(slug, work, ["plan", "-input=false", "-no-color", "-out=plan.bin", "-detailed-exitcode"])
+        if code not in (0, 2):
+            return {"ok": False, "texto": "tofu plan falhou:\n" + out[-6000:], "mudancas": {}, "destroi": False}
+        acts = _summary(work, slug)
+        _, shown = _tofu(slug, work, ["show", "-no-color", "plan.bin"], timeout=120)
+    return {"ok": True, "texto": shown[-20000:] if code == 2 else "Nenhuma mudança: a infraestrutura já está como o código descreve.",
+            "mudancas": acts, "destroi": bool(acts["destruir"] or acts["recriar"]), "sem_mudanca": code == 0}
+
+
+def apply(slug: str, card: str) -> dict:
+    """Aplica o plano salvo. Devolve {ok, texto, hosts}."""
+    work = workdir(slug, card)
+    if not (work / "plan.bin").exists():
+        raise ValueError("não há plano salvo para este card; peça para o gato refazer")
+    with _locks.setdefault(slug, threading.Lock()):
+        code, out = _tofu(slug, work, ["apply", "-input=false", "-no-color", "-auto-approve", "plan.bin"])
+        if code != 0:
+            return {"ok": False, "texto": out[-8000:], "hosts": []}
+        _, outputs = _tofu(slug, work, ["output", "-json"], timeout=120)
+    hosts = []
+    try:
+        data = json.loads(outputs[outputs.index("{"):])
+        hosts = (data.get("leona_hosts") or {}).get("value") or []
+    except (ValueError, KeyError):
+        pass
+    return {"ok": True, "texto": out[-8000:], "hosts": hosts if isinstance(hosts, list) else []}
+
+
+def task_section(slug: str, agent_pub_key: str | None) -> str:
+    """O que o gato de operações precisa saber para escrever IaC neste projeto."""
+    provs = alvos.providers_for(slug)
+    req = "\n".join(f'    {name} = {{\n      source  = "{src}"\n      version = "{ver}"\n    }}' for name, (src, ver) in provs.items())
+    out = ["## Infraestrutura como código (OpenTofu)",
+           "Mudança de infraestrutura (criar container/VM, rede, disco) é feita SÓ com código OpenTofu na pasta infra/ do repo.",
+           "Alvos que o dono cadastrou:\n" + alvos.context_for(slug),
+           "Regras:\n"
+           f"- Declare os providers assim (versão fixa):\n  terraform {{\n  required_providers {{\n{req}\n  }}\n  }}\n"
+           "- NÃO coloque credencial, endpoint nem token no código: os providers leem do ambiente quando o leona roda.\n"
+           "  Pode declarar o provider vazio (ex: provider \"proxmox\" {}).\n"
+           "- NÃO declare backend (o leona guarda o state) e NÃO rode tofu/terraform: você não tem acesso à infraestrutura;\n"
+           "  quando você terminar, o leona roda o plan e mostra ao dono, que aprova antes de aplicar.\n"
+           "- Mantenha o que já existe em infra/: o código descreve a infraestrutura inteira do projeto; apagar um recurso\n"
+           "  do código destrói ele de verdade.\n"
+           "- Para cada máquina/container que dá para acessar por SSH, exponha no output leona_hosts:\n"
+           "  output \"leona_hosts\" { value = [{ nome = \"ct-app\", endereco = \"10.0.0.61\", usuario = \"root\" }] }\n"
+           "  (endereço sem máscara; assim o time já entra nela depois de criada).\n"
+           "- Prefira container não privilegiado, IP fixo dentro da faixa que o dono indicou e um vmid livre."]
+    if agent_pub_key:
+        out.append(f"- Coloque esta chave pública do leona no acesso da máquina (ex: initialization.user_account.keys no container "
+                   f"Proxmox), para o time entrar por SSH depois:\n  {agent_pub_key}")
+    return "\n".join(out)
+
+
+def drop(slug: str, card: str) -> None:
+    shutil.rmtree(workdir(slug, card), ignore_errors=True)

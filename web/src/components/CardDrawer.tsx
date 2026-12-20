@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import type { Agente, Card, ExecCard, Projeto } from "@/lib/types";
+import type { Agente, Card, ExecCard, Plano, Projeto } from "@/lib/types";
 import { EXEC } from "@/lib/labels";
 import { AgentCat } from "./AgentCat";
 import { Computer } from "./Computer";
@@ -84,9 +84,11 @@ export function CardDrawer({ p, c, cat, onClose, onChange }: { p: Projeto; c: Ca
             {replay && <Computer slug={p.slug} card={c.id} live={false} nick={cat?.nick ?? c.responsavel} tentativa={ex.tentativa} />}
             {diff && <Diff text={diff} />}
             {log && <pre className="log">{log}</pre>}
+            {ex.iac && <PlanBox pl={ex.iac} />}
             {ex.status === "revisar" && (
               <div className="actions decide">
-                <button className="btn" disabled={busy} onClick={() => act(`cards/${c.id}/aprovar`)}>Aprovar e juntar ao projeto</button>
+                <button className="btn" disabled={busy || (!!ex.iac && !ex.iac.ok)} onClick={() => act(`cards/${c.id}/aprovar`)}>
+                  {ex.iac && !ex.iac.sem_mudanca ? (busy ? "Aplicando na infraestrutura…" : "Aprovar e aplicar na infraestrutura") : "Aprovar e juntar ao projeto"}</button>
                 <button className="btn ghost" disabled={busy} onClick={() => setShowFb(!showFb)}>Pedir ajuste</button>
                 <button className="btn ghost" disabled={busy} onClick={() => act(`cards/${c.id}/fila`)}>Descartar</button>
               </div>
@@ -138,5 +140,24 @@ function Diff({ text }: { text: string }) {
     <pre className="diff">{text.split("\n").map((l, i) => (
       <span key={i} className={l.startsWith("+++") || l.startsWith("---") || l.startsWith("diff ") ? "h" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : l.startsWith("@@") ? "at" : ""}>{l}{"\n"}</span>
     ))}</pre>
+  );
+}
+
+/** O plano do OpenTofu: o que vai mudar na infraestrutura se o dono aprovar. */
+function PlanBox({ pl }: { pl: Plano }) {
+  const [open, setOpen] = useState(false);
+  const m = pl.mudancas || {};
+  const lines = (["criar", "mudar", "recriar", "destruir"] as const).filter((k) => m[k]?.length);
+  return (
+    <div className="stack" style={{ border: "1px solid var(--line)", borderRadius: 8, padding: 10 }}>
+      <span className="lbl">Infraestrutura {pl.aplicado ? "(aplicada)" : pl.aplicado === false ? "(o apply falhou)" : "(plano, ainda não aplicado)"}</span>
+      {!pl.ok && <div className="callout"><span className="ic">!</span><span>O plano falhou: o código não roda contra a infraestrutura. Peça um ajuste.</span></div>}
+      {pl.ok && pl.sem_mudanca && <span className="muted">Nada muda: a infraestrutura já está como o código descreve.</span>}
+      {pl.ok && lines.map((k) => <div key={k} style={{ fontSize: ".86rem" }}><b>{k === "criar" ? "Vai criar" : k === "mudar" ? "Vai mudar" : k === "recriar" ? "Vai recriar (apaga e cria de novo)" : "Vai DESTRUIR"}:</b> <span className="mono">{m[k].join(", ")}</span></div>)}
+      {pl.destroi && <div className="callout"><span className="ic">!</span><span>Este plano apaga recurso de verdade. Confira antes de aprovar.</span></div>}
+      {pl.saida_apply && pl.aplicado === false && <pre className="log err" style={{ maxHeight: 200 }}>{pl.saida_apply}</pre>}
+      <div><button className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? "Esconder o plano" : pl.ok ? "Ver o plano completo" : "Ver o erro"}</button></div>
+      {open && <pre className="log" style={{ maxHeight: 360 }}>{pl.texto}</pre>}
+    </div>
   );
 }

@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { api, useApi } from "@/lib/api";
 import type { Host, OpsEntry, Projeto } from "@/lib/types";
+import Alvos from "./Alvos";
 
 /** As máquinas do projeto que o time de operações cuida (o dono ensina onde estão) + a chave SSH do leona. */
 export default function Ambiente({ p, onChange }: { p: Projeto; onChange: (p: Projeto) => void }) {
@@ -40,6 +41,9 @@ export default function Ambiente({ p, onChange }: { p: Projeto; onChange: (p: Pr
         )}
       </details>
 
+      <Alvos p={p} onChange={onChange} />
+
+      <b style={{ fontSize: ".92rem", display: "block", marginTop: 14 }}>Máquinas (SSH) <span className="faint" style={{ fontWeight: 400, fontSize: ".8rem" }}>onde o time diagnostica e faz manutenção; as criadas por IaC entram aqui sozinhas</span></b>
       {hosts.length === 0 && !adding && <p className="muted">Nenhuma máquina ainda. Cadastre onde estão as VMs deste projeto (rede de casa, Mac mini ou nuvem) para o time de operações cuidar.</p>}
       <div className="stack">
         {hosts.map((x) => (

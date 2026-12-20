@@ -256,8 +256,8 @@ def execute(slug: str, agent_name: str, host_name: str, cmd: str, owner_ok: bool
     klass, why = classify(cmd)
     if klass == "estrutural":
         audit(slug, quem=agent_name, host=host_name, comando=cmd, classe=klass, recusado=why)
-        return (f"RECUSADO: isso é mudança estrutural ({why}). Estrutural vai por IaC: proponha ao dono virar um card "
-                "do time de operações (o líder cria), em vez de rodar direto.")
+        return (f"RECUSADO: isso é mudança estrutural ({why}). Estrutural vai por IaC: use criar_card_iac (se o dono pediu "
+                "essa mudança) em vez de rodar direto.")
     if klass == "perigoso":
         pend = PENDING.get(slug)
         same = pend and pend["comando"] == cmd and pend["host"] == host_name and time.time() - pend["em"] < PENDING_TTL

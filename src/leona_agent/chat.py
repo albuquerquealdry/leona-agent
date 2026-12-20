@@ -197,8 +197,11 @@ def system_for(p: dict, agent: Agent) -> str:
                 "disco, rede, processos) e para manutenção (reiniciar serviço, limpar log, recarregar config). Um comando por "
                 "vez, curto, não interativo (nada de vim/top sem -b/less); prefira comandos com saída enxuta (| tail, | head).\n"
                 "- testar_conexao(maquina): confere se consigo entrar na máquina.\n"
-                "Mudança ESTRUTURAL (instalar pacote, criar usuário, mexer em /etc, abrir porta, subir serviço novo) não se faz "
-                "direto: vira IaC num card do time de operações; proponha ao dono e diga que o líder cria o card.\n"
+                "- criar_card_iac(titulo, descricao, criterios): mudança ESTRUTURAL (criar container/VM, instalar pacote, criar "
+                "usuário, mexer em /etc, abrir porta, subir serviço novo) não se faz direto: vira um card de IaC seu. Se o dono "
+                "pediu (ex: \"cria um container\"), crie o card com descrição completa (o que criar, tamanho, IP, template) e "
+                "critérios checáveis, e já chame executar com o id. Você escreve o OpenTofu; o leona mostra o plano ao dono e só "
+                "aplica quando ele aprovar. Se faltar informação essencial (ex: qual IP), pergunte antes, uma coisa só.\n"
                 "Comando perigoso (apagar recursivo, desligar, mexer em firewall/SSH/disco) precisa do OK do dono: mostre o "
                 "comando exato e a máquina e pergunte; só rode de novo se ele disser que sim.\n"
                 "Responda com o que você VIU na saída dos comandos, nunca com suposição. Se não tiver máquina cadastrada, "
@@ -232,6 +235,36 @@ OPS_TOOLS = [
     {"type": "function", "function": {"name": "testar_conexao", "description": "Confere se dá para entrar na máquina.",
                                       "parameters": {"type": "object", "properties": {"maquina": STR}, "required": ["maquina"]}}},
 ]
+OPS_TOOLS.append({"type": "function", "function": {
+    "name": "criar_card_iac",
+    "description": "Cria um card de infraestrutura (IaC com OpenTofu) para você mesmo, ex: criar um container no Proxmox. Depois use executar com o id devolvido para começar.",
+    "parameters": {"type": "object", "properties": {"titulo": STR, "descricao": STR, "criterios": {"type": "array", "items": STR}},
+                   "required": ["titulo", "descricao", "criterios"]}}})
+
+
+def create_iac_card(slug: str, agent: Agent, titulo: str, descricao: str, criterios: list) -> str:
+    """O gato de ops transforma um pedido estrutural do dono num card de IaC dele (o apply continua esperando a aprovação)."""
+    from . import alvos
+    from .agents import team as team_of
+    p = projetos.load(slug)
+    if not alvos.alvos(p):
+        raise ValueError("o projeto não tem alvo de infraestrutura: peça ao dono para cadastrar (ex: o Proxmox) na seção Ambiente")
+    team = {a.name: a for a in team_of()}
+    was_ready = p["etapa"] == "pronto"     # antes de criar segmento/card (os dois reabrem o plano)
+    seg = next((x["id"] for x in p["segmentos"] if agent.name in x.get("time", []) and "infra" in x["nome"].lower()), None) \
+        or next((x["id"] for x in p["segmentos"] if x["nome"].lower() == "infraestrutura"), None)
+    if not seg:
+        projetos.salvar_segmento(p, team, nome="Infraestrutura", objetivo="Ambientes e máquinas do projeto, por IaC", time=[agent.name])
+        seg = p["segmentos"][-1]["id"]
+    projetos.salvar_card(p, team, segmento=seg, titulo=titulo, descricao=descricao, criterios=[str(c) for c in criterios],
+                         responsavel=agent.name, tamanho="P")
+    cid = p["cards"][-1]["id"]
+    if was_ready:
+        projetos.marcar_pronto(p, team)
+    projetos.save(p)
+    return cid
+
+
 OK = re.compile(r"\b(pode|roda|rode|manda|vai|sim|s|ok|autorizo|aprovo|confirmo|bora|segue)\b", re.I)
 
 
@@ -314,6 +347,11 @@ def make_call_tool(slug: str, agent: Agent, owner_text: str, log: list):
                 if agent.especialidade not in OPS:
                     raise ValueError("só o time de operações mexe nas máquinas")
                 r = ops.execute(slug, agent.name, args["maquina"], args["comando"], owner_ok=bool(OK.search(owner_text)))
+            elif name == "criar_card_iac":
+                if agent.especialidade not in OPS:
+                    raise ValueError("só o time de operações cria card de infraestrutura")
+                cid = create_iac_card(slug, agent, args["titulo"], args.get("descricao", ""), args.get("criterios") or [])
+                r = f"card {cid} criado para você (infraestrutura). Se o dono pediu para fazer, chame executar com card={cid}."
             elif name == "testar_conexao":
                 if agent.especialidade not in OPS:
                     raise ValueError("só o time de operações mexe nas máquinas")

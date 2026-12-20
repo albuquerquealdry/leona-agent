@@ -227,6 +227,11 @@ def task_for(p: dict, card: dict, st: dict) -> str:
     if s.get("feedback"):
         out.append(f"## AJUSTE pedido pelo dono (tentativa {s.get('tentativa', 1)})\n{s['feedback']}\n"
                    "A tentativa anterior foi descartada: faça o card de novo levando isso em conta.")
+    from .agents import OPS
+    from . import alvos, iac, ops
+    if agent.especialidade in OPS and alvos.alvos(p):
+        key = ops.public_key()
+        out.append(iac.task_section(p["slug"], key["publica"] if key else None))
     out.append("## Regras\n- Trabalhe só neste repositório (/workspace). Leia o AGENTS.md e o README se existirem.\n"
                "- Faça só o que este card pede; não adiante outros cards.\n"
                "- Escreva testes quando fizer sentido e rode; deixe tudo passando.\n"
@@ -279,8 +284,12 @@ def _work(slug: str, card_id: str, log: Path) -> None:
         repo = repo_of(p)
         _git(repo, "checkout", "-q", "-B", branch, "main")
         before = keys.spend_of(agent.name)
+        n = state(slug).get(card_id, {}).get("tentativa")
         ok, msg = run_card(agent, repo, task_for(p, card, state(slug)), log)
         cost = max(0.0, keys.spend_of(agent.name) - before)
+        cur = state(slug).get(card_id, {})
+        if cur.get("status") != "fazendo" or cur.get("tentativa") != n:
+            return    # o card foi encerrado por fora (painel reiniciado): não mexe em mais nada
         ensure_gitignore(repo)
         _git(repo, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".next", "node_modules", ".npm", check=False)
         _git(repo, "add", "-A")
@@ -295,6 +304,12 @@ def _work(slug: str, card_id: str, log: Path) -> None:
             _drop_branch(repo, branch)
             _finish(slug, card_id, "falhou", f"não mudou nenhum arquivo. O que ele disse: {msg}", [], cost)
         else:
+            from . import alvos, iac
+            names = [f[-1] for f in files]
+            if iac.touches_iac(names) and alvos.alvos(p):   # infra mudou: o dono revisa o plano antes de aplicar
+                pl = iac.plan(slug, repo, branch, card_id)
+                _set(slug, card_id, iac=pl)
+                msg += ("\n\nPlano da infraestrutura: " + _plan_line(pl)) if pl["ok"] else "\n\nO plano da infraestrutura FALHOU (veja no card)."
             _finish(slug, card_id, "revisar", msg, [{"status": f[0][0], "arquivo": f[-1]} for f in files], cost)
     except Exception as e:  # noqa: BLE001 - qualquer erro vira estado do card, o dono vê e decide
         try:
@@ -306,6 +321,14 @@ def _work(slug: str, card_id: str, log: Path) -> None:
     finally:
         with _lock:
             _running.pop(slug, None)
+
+
+def _plan_line(pl: dict) -> str:
+    if pl.get("sem_mudanca"):
+        return "nada muda."
+    m = pl.get("mudancas") or {}
+    parts = [f"{len(m[k])} para {k}" for k in ("criar", "mudar", "recriar", "destruir") if m.get(k)]
+    return ", ".join(parts) + (". ATENÇÃO: destrói recurso." if pl.get("destroi") else ".")
 
 
 def _finish(slug: str, card_id: str, status: str, msg: str, files: list, cost: float) -> None:
@@ -339,6 +362,23 @@ def approve(slug: str, card_id: str) -> dict:
     _stop_app_of(slug, card_id)
     repo = repo_of(p)
     _clean_main(repo)
+    pl = state(slug).get(card_id, {}).get("iac")
+    if pl:   # card de infraestrutura: aprovar = aplicar o plano revisado; só junta o código se o apply der certo
+        from . import iac, ops
+        if not pl.get("ok"):
+            raise ValueError("o plano da infraestrutura falhou; peça um ajuste em vez de aprovar")
+        if not pl.get("sem_mudanca"):
+            res = iac.apply(slug, card_id)
+            _set(slug, card_id, iac={**pl, "aplicado": res["ok"], "saida_apply": res["texto"][-6000:]})
+            if not res["ok"]:
+                raise ValueError("o apply falhou e nada foi juntado; veja a saída no card:\n" + res["texto"][-1500:])
+            for h in res["hosts"]:
+                try:
+                    ops.save_host(slug, {"nome": h.get("nome"), "endereco": h.get("endereco"), "usuario": h.get("usuario", "root"),
+                                         "porta": h.get("porta", 22), "papel": f"criada pelo {card_id}"})
+                except (ValueError, TypeError):
+                    pass
+        iac.drop(slug, card_id)
     _git(repo, "merge", "-q", "--no-ff", f"card/{card_id}", "-m", f"{card_id}: {card['titulo']} (aprovado pelo dono)")
     sha = _git(repo, "rev-parse", "HEAD")
     _git(repo, "branch", "-d", f"card/{card_id}")
@@ -356,7 +396,7 @@ def redo(slug: str, card_id: str, feedback: str) -> dict:
     _stop_app_of(slug, card_id)
     _keep_attempt(repo_of(p), card_id, state(slug).get(card_id, {}).get("tentativa"))
     _drop_branch(repo_of(p), f"card/{card_id}")
-    _set(slug, card_id, status="pronto", feedback=feedback[:2000])
+    _set(slug, card_id, status="pronto", feedback=feedback[:2000], iac=None)
     return start(slug, card_id)
 
 
@@ -366,7 +406,7 @@ def back_to_queue(slug: str, card_id: str) -> dict:
     _stop_app_of(slug, card_id)
     _keep_attempt(repo_of(p), card_id, state(slug).get(card_id, {}).get("tentativa"))
     _drop_branch(repo_of(p), f"card/{card_id}")
-    _set(slug, card_id, status="pronto")
+    _set(slug, card_id, status="pronto", iac=None)
     return view(projetos.load(slug))
 
 
