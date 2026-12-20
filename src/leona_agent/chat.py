@@ -203,7 +203,7 @@ def system_for(p: dict, agent: Agent) -> str:
                 "comando exato e a máquina e pergunte; só rode de novo se ele disser que sim.\n"
                 "Responda com o que você VIU na saída dos comandos, nunca com suposição. Se não tiver máquina cadastrada, "
                 "peça para o dono cadastrar na seção Ambiente do projeto.")
-    taught = skills.prompt_for(agent.especialidade)
+    taught = skills.prompt_for(agent)
     if taught:
         out += f"\n\nSKILLS que o dono te ensinou (siga à risca):\n{taught}"
     if agent.system:

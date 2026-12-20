@@ -99,15 +99,21 @@ def test_only_ops_cats_get_machine_tools(proj):
     assert call("rodar_comando", {"maquina": "vm-web", "comando": "uptime"}).startswith("ERRO")
 
 
-def test_skills(proj):
-    s = skills.save({"titulo": "Reiniciar o nginx", "descricao": "quando o site cair", "corpo": "1. nginx -t\n2. systemctl reload nginx",
-                     "especialidades": ["sre", "inventada"], "novo": True})
-    assert s["id"] == "reiniciar-o-nginx" and s["especialidades"] == ["sre"]
+def test_skills_are_given_per_cat(proj):
+    s = skills.save({"titulo": "Reiniciar o nginx", "descricao": "quando o site cair", "corpo": "1. nginx -t\n2. systemctl reload nginx", "novo": True})
+    assert s["id"] == "reiniciar-o-nginx"
     skills.save({"titulo": "Padrão de commits", "corpo": "mensagens em PT-BR"})
-    assert [x["id"] for x in skills.for_agent("sre")] == ["padrao-de-commits", "reiniciar-o-nginx"]
-    assert [x["id"] for x in skills.for_agent("front")] == ["padrao-de-commits"]
+    with pytest.raises(ValueError, match="não existe"):
+        agents.validate(dict(name="novelo", especialidade="sre", model="m", skills=["inventada"]))
+    agents.save_agent(agents.validate(dict(name="novelo", nick="Novelo", especialidade="sre", model="m", skills=["reiniciar-o-nginx"])))
     team = {a.name: a for a in agents.list_agents()}
+    assert [x["id"] for x in skills.for_agent(team["novelo"])] == ["reiniciar-o-nginx"]
+    assert skills.for_agent(team["pipoca"]) == []                                   # só quem recebeu
     assert "systemctl reload nginx" in chat.system_for(projetos.load(proj), team["novelo"])
+    assert "systemctl reload nginx" not in chat.system_for(projetos.load(proj), team["pipoca"])
+    assert {x["id"]: x["gatos"] for x in skills.list_with_users()} == {"padrao-de-commits": [], "reiniciar-o-nginx": ["novelo"]}
+    with pytest.raises(ValueError, match="novelo"):
+        skills.delete("reiniciar-o-nginx")                                         # em uso: não apaga
     with pytest.raises(ValueError):
         skills.save({"titulo": "Reiniciar o nginx", "corpo": "x", "novo": True})
     skills.delete("padrao-de-commits")
@@ -116,10 +122,11 @@ def test_skills(proj):
 
 def test_skills_export_native_openhands_format(tmp_path):
     import yaml
-    skills.save({"titulo": "Diagnosticar site", "descricao": "quando cair", "corpo": "systemctl status nginx", "especialidades": ["sre"]})
-    skills.save({"titulo": "Só front", "corpo": "x", "especialidades": ["front"]})
+    skills.save({"titulo": "Diagnosticar site", "descricao": "quando cair", "corpo": "systemctl status nginx"})
+    skills.save({"titulo": "Só front", "corpo": "x"})
+    a = agents.validate(dict(name="novelo", especialidade="sre", model="m", skills=["diagnosticar-site"]))
     dest = tmp_path / "out"
-    assert skills.export_for("sre", dest) == 1
+    assert skills.export_for(a, dest) == 1
     text = (dest / "diagnosticar-site" / "SKILL.md").read_text()
     front = yaml.safe_load(text.split("---")[1])
     assert front == {"name": "diagnosticar-site", "description": "Diagnosticar site: quando cair"}

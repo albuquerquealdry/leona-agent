@@ -48,12 +48,25 @@ def _transient(e: Exception) -> bool:
     return isinstance(e, APIStatusError) and e.status_code in TRANSIENT_STATUS and not _is_budget(e)
 
 
+def _stale_key(e: Exception) -> bool:
+    """A chave virtual do gato não libera o modelo dele (trocou de modelo e a chave não acompanhou)."""
+    return isinstance(e, APIStatusError) and e.status_code in (401, 403) and "not available for this API key" in str(e)
+
+
 def _create(agent: Agent, **kwargs):
     """Chama o gateway; em erro passageiro (503, 429, timeout) espera e tenta de novo."""
+    resynced = False
     for attempt in range(len(RETRY_WAITS) + 1):
         try:
             return _client_for(agent).chat.completions.with_raw_response.create(**kwargs)
         except (APIStatusError, APIConnectionError, APITimeoutError) as e:
+            if _stale_key(e) and not resynced:   # acerta a chave com o modelo atual e tenta mais uma vez
+                from . import keys
+                k = keys.load_keys()
+                keys.sync_agent(agent, k)
+                keys._save(k)
+                resynced = True
+                continue
             if _is_budget(e):
                 raise BudgetExceeded(f"{agent.display}: orçamento diário do gateway esgotado") from e
             if not _transient(e) or attempt == len(RETRY_WAITS):

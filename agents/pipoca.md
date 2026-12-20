@@ -1,6 +1,6 @@
 ---
 name: pipoca
-model: or-nemotron-3.5-lightning-free
+model: gemini-flash
 nick: Pipoca
 papel: time
 especialidade: front

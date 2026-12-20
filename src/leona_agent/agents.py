@@ -37,6 +37,7 @@ class Agent:
     budget_usd: float = 0.05           # teto por mensagem (aplicado no código)
     daily_budget_usd: float = 1.0      # teto por dia (aplicado pelo gateway, chave virtual própria)
     cat: dict = field(default_factory=lambda: dict(DEFAULT_CAT))
+    skills: list = field(default_factory=list)   # ids em skills/<id>.md que o dono deu para este gato
 
     @property
     def display(self) -> str:
@@ -86,6 +87,13 @@ def validate(data: dict) -> Agent:
     if cat["shape"] not in CAT_SHAPES or cat["pattern"] not in CAT_PATTERNS or cat["accessory"] not in CAT_ACCESSORIES:
         raise ValueError("aparência inválida")
     memory = [str(m).strip()[:300] for m in (data.get("memory") or []) if str(m).strip()][:30]
+    from . import skills as _skills
+    known = {x["id"] for x in _skills.list_skills()}
+    wanted = [str(x) for x in (data.get("skills") or [])]
+    missing = [x for x in wanted if x not in known]
+    if missing:
+        raise ValueError(f"skill que não existe: {', '.join(missing)}")
+    agent_skills = list(dict.fromkeys(wanted))
     try:
         temperature = min(1.0, max(0.0, float(data.get("temperature", 0.3))))
         daily = min(20.0, max(0.01, float(data.get("daily_budget_usd", 1.0))))
@@ -96,7 +104,7 @@ def validate(data: dict) -> Agent:
         papel=papel, especialidade=esp, role=str(data.get("role", "")).strip()[:200],
         personality=str(data.get("personality", "")).strip()[:600], system=str(data.get("system", "")).strip()[:6000],
         memory=memory, temperature=temperature, daily_budget_usd=daily,
-        cat={k: cat[k] for k in DEFAULT_CAT},
+        cat={k: cat[k] for k in DEFAULT_CAT}, skills=agent_skills,
     )
 
 

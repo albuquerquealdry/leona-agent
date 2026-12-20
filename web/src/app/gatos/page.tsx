@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, useApi } from "@/lib/api";
-import type { Agente, Meta, Papel } from "@/lib/types";
+import type { Agente, Meta, Papel, Skill } from "@/lib/types";
 import { Cat, ACCESSORY_LABEL, PATTERN_LABEL, SHAPE_LABEL, type Accessory, type Pattern, type Shape } from "@/components/Cat";
 import { AgentCat } from "@/components/AgentCat";
 import { ESPECIALIDADE, PAPEL } from "@/lib/labels";
@@ -10,7 +10,7 @@ type Draft = Omit<Agente, "max_tokens" | "budget_usd"> & { novo?: boolean };
 
 const blank = (papel: Papel, model: string): Draft => ({
   novo: true, name: "", nick: "", model, papel, especialidade: papel === "lider" ? "produto" : "fullstack", role: "", personality: "",
-  system: "", memory: [], temperature: papel === "lider" ? 0.4 : 0.3, daily_budget_usd: 1,
+  system: "", memory: [], temperature: papel === "lider" ? 0.4 : 0.3, daily_budget_usd: 1, skills: [],
   cat: { shape: "sitting", pattern: "none", accessory: papel === "lider" ? "glasses" : "none" },
 });
 const slug = (s: string) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
@@ -138,6 +138,8 @@ function Editor({ initial, meta, models, modelsErr, onDone }: { initial: Draft; 
             <label className="field">Jeito dele (personalidade)<textarea className="prose" rows={2} value={d.personality} onChange={(e) => set("personality", e.target.value)} placeholder="ex: Direto, pergunta pouco e propõe cedo." /></label>
           </div>
 
+          <SkillsPicker nick={d.nick || "este gato"} value={d.skills ?? []} onChange={(v) => set("skills", v)} />
+
           <details className="card">
             <summary className="summary">Avançado: instruções, memória, criatividade e orçamento</summary>
             <div className="stack" style={{ marginTop: 14 }}>
@@ -162,6 +164,45 @@ function Editor({ initial, meta, models, modelsErr, onDone }: { initial: Draft; 
           </div>
         </div>
       </form>
+    </div>
+  );
+}
+
+/** Skills que este gato recebe: marca as existentes ou cria uma nova já dada para ele (vale ao salvar o gato). */
+function SkillsPicker({ nick, value, onChange }: { nick: string; value: string[]; onChange: (v: string[]) => void }) {
+  const all = useApi<Skill[]>("/api/skills");
+  const [novo, setNovo] = useState<{ titulo: string; descricao: string; corpo: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  const create = async () => {
+    if (!novo) return;
+    setBusy(true); setErr(null);
+    try { const s = await api<Skill>("/api/skills", { ...novo, novo: true }); await all.reload(); onChange([...value, s.id]); setNovo(null); }
+    catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <div className="card stack">
+      <div className="group"><b>Skills</b> <span className="faint" style={{ fontSize: ".8rem" }}>o que você ensinou e quer que {nick} siga (no chat e no OpenHands)</span></div>
+      {all.data?.length === 0 && !novo && <span className="muted" style={{ fontSize: ".86rem" }}>Nenhuma skill criada ainda.</span>}
+      {all.data?.map((s) => (
+        <label key={s.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
+          <input type="checkbox" checked={value.includes(s.id)} onChange={() => toggle(s.id)} style={{ marginTop: 3 }} />
+          <span><b style={{ fontSize: ".9rem" }}>{s.titulo}</b>{s.descricao && <span className="muted" style={{ fontSize: ".84rem" }}> · {s.descricao}</span>}</span>
+        </label>
+      ))}
+      {err && <span className="warn-line">{err}</span>}
+      {novo ? (
+        <div className="stack" style={{ borderTop: "1px solid var(--line)", paddingTop: 10 }}>
+          <label className="field">Título<input value={novo.titulo} onChange={(e) => setNovo({ ...novo, titulo: e.target.value })} placeholder="ex: Diagnosticar o site fora do ar" /></label>
+          <label className="field">Quando usar<input value={novo.descricao} onChange={(e) => setNovo({ ...novo, descricao: e.target.value })} placeholder="ex: quando o dono disser que o site caiu" /></label>
+          <label className="field">Passo a passo<textarea className="prose mono" rows={6} value={novo.corpo} onChange={(e) => setNovo({ ...novo, corpo: e.target.value })} placeholder={"1. systemctl status nginx\n2. journalctl -u nginx -n 50 --no-pager\nNunca reiniciar o postgres sem perguntar."} /></label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className="btn sm" disabled={busy || !novo.titulo.trim() || !novo.corpo.trim()} onClick={create}>{busy ? "Criando…" : `Criar e dar para ${nick}`}</button>
+            <button type="button" className="btn ghost sm" onClick={() => setNovo(null)}>Cancelar</button>
+          </div>
+        </div>
+      ) : <div><button type="button" className="btn ghost sm" onClick={() => setNovo({ titulo: "", descricao: "", corpo: "" })}>+ Criar skill nova</button></div>}
     </div>
   );
 }

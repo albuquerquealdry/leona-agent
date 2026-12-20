@@ -71,7 +71,7 @@ def run(agent: Agent, repo: Path, task: str, log_path: Path) -> tuple[bool, str]
     name = f"leona-oh-{uuid.uuid4().hex[:10]}"
     skills_dir = log_path.parent / f".skills-{name}"
     try:
-        has = skills.export_for(agent.especialidade, skills_dir) > 0
+        has = skills.export_for(agent, skills_dir) > 0
         return _run(agent, repo, task, log_path, name, skills_dir if has else None)
     finally:
         shutil.rmtree(skills_dir, ignore_errors=True)

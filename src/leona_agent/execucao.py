@@ -210,7 +210,7 @@ def task_for(p: dict, card: dict, st: dict) -> str:
     if agent.memory:
         out.append("O que você lembra:\n" + "\n".join(f"- {m}" for m in agent.memory))
     from . import skills
-    mine = skills.for_agent(agent.especialidade)
+    mine = skills.for_agent(agent)
     if mine:   # o conteúdo vai como skills nativas do OpenHands (~/.openhands/skills); aqui só o lembrete
         out.append("## Skills do dono\nO dono te ensinou estas skills (estão nas suas skills disponíveis; leia a que "
                    "tiver a ver com o card antes de começar e siga à risca): " + ", ".join(s["titulo"] for s in mine))

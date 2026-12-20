@@ -252,6 +252,11 @@ def apply(busy: bool) -> dict:
     while time.time() < end:
         try:
             if requests.get(f"{_GW}/health/liveliness", timeout=3).ok:
+                try:   # chave de gato salva enquanto o gateway reiniciava ficou com a lista velha de modelos
+                    from . import keys
+                    keys.sync_all()
+                except Exception:  # noqa: BLE001
+                    pass
                 return {"ok": True, "servindo": live()}
         except requests.RequestException:
             pass

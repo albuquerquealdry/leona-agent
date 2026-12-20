@@ -132,7 +132,7 @@ def make_handler(port: int):
             if route == "/api/ops/chave":
                 return self._run(lambda: {"chave": ops.public_key()})
             if route == "/api/skills":
-                return self._run(skills.list_skills)
+                return self._run(skills.list_with_users)
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/ops", route):
                 return self._run(lambda: {"historico": ops.history(m[1])})
             if m := re.fullmatch(r"/api/provedores/([a-z0-9-]+)/catalogo", route):
@@ -249,7 +249,9 @@ def make_handler(port: int):
 
 
 def serve_panel(port: int = 8088) -> None:
-    execucao.recover()
+    # Primeiro pega a porta: se já houver um painel rodando, este morre aqui, ANTES do recover() derrubar os cards
+    # que o outro painel está executando (aconteceu: um segundo painel subido por engano matou um card no meio).
     srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(port))
+    execucao.recover()
     print(f"painel em http://localhost:{port}  (Ctrl+C para sair)", flush=True)
     srv.serve_forever()

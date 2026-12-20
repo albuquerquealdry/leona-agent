@@ -3,7 +3,7 @@ import type { CatSpec } from "@/components/Cat";
 export type Papel = "lider" | "time";
 export type Agente = {
   name: string; nick: string; model: string; papel: Papel; especialidade: string; role: string; personality: string;
-  system: string; memory: string[]; temperature: number; max_tokens: number; budget_usd: number; daily_budget_usd: number; cat: CatSpec;
+  system: string; memory: string[]; temperature: number; max_tokens: number; budget_usd: number; daily_budget_usd: number; cat: CatSpec; skills: string[];
 };
 export type Meta = { papeis: Papel[]; especialidades: string[]; etapas: Etapa[]; cat: { shapes: string[]; patterns: string[]; accessories: string[] } };
 export type Etapa = "ideia" | "escopo" | "time" | "cards" | "pronto";
@@ -32,4 +32,4 @@ export type Provedores = { providers: Provider[]; modelos: Modelo[]; gateway_ok:
 export type CatalogoItem = { id: string; nome: string; contexto: number | null; ferramentas: boolean; gratis: boolean; sugestao: string };
 export type Host = { nome: string; endereco: string; porta: number; usuario: string; papel: string; notas: string };
 export type OpsEntry = { em: string; quem: string; host: string; comando: string; classe: string; codigo?: number; recusado?: string; pendente?: string };
-export type Skill = { id: string; titulo: string; descricao: string; especialidades: string[]; corpo: string };
+export type Skill = { id: string; titulo: string; descricao: string; corpo: string; gatos?: string[] };

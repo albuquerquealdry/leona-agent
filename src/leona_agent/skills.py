@@ -1,8 +1,7 @@
 """SKILLS: o que o dono ensina aos gatos (runbooks), um arquivo por skill em skills/<id>.md, versionado.
 
-Frontmatter: titulo, descricao, especialidades (lista; vazia = vale para todos os gatos). O corpo é o passo a passo.
-Os gatos recebem no prompt as skills da especialidade deles (ex: "como ver a rede da vm-web", "nunca reiniciar o banco
-em horário comercial").
+Frontmatter: titulo, descricao (quando usar). O corpo é o passo a passo. O dono dá cada skill a gatos específicos na
+tela Gatos (campo `skills` do gato); a skill só vale para quem a recebeu.
 """
 import re
 from pathlib import Path
@@ -34,43 +33,59 @@ def load(sid: str) -> dict:
         raise FileNotFoundError(f"skill {sid} não existe")
     _, front, body = path.read_text().split("---", 2)
     meta = yaml.safe_load(front) or {}
-    return {"id": sid, "titulo": meta.get("titulo", sid), "descricao": meta.get("descricao", ""),
-            "especialidades": list(meta.get("especialidades") or []), "corpo": body.strip()}
+    return {"id": sid, "titulo": meta.get("titulo", sid), "descricao": meta.get("descricao", ""), "corpo": body.strip()}
 
 
 def save(body: dict) -> dict:
-    from .agents import ESPECIALIDADES
     titulo = str(body.get("titulo", "")).strip()
     if not titulo:
         raise ValueError("dê um título para a skill")
     corpo = str(body.get("corpo", "")).strip()
     if not corpo:
         raise ValueError("escreva o passo a passo da skill")
-    esp = [e for e in body.get("especialidades") or [] if e in ESPECIALIDADES]
     sid = str(body.get("id") or _slug(titulo))
     if not ID.match(sid):
         raise ValueError("id inválido")
     if body.get("novo") and (SKILLS_DIR / f"{sid}.md").exists():
         raise ValueError(f"já existe uma skill {sid}")
-    front = yaml.safe_dump({"titulo": titulo, "descricao": str(body.get("descricao", "")).strip()[:300],
-                            "especialidades": esp}, allow_unicode=True, sort_keys=False)
+    front = yaml.safe_dump({"titulo": titulo, "descricao": str(body.get("descricao", "")).strip()[:300]},
+                           allow_unicode=True, sort_keys=False)
     SKILLS_DIR.mkdir(exist_ok=True)
     (SKILLS_DIR / f"{sid}.md").write_text(f"---\n{front}---\n\n{corpo[:20000]}\n")
     return load(sid)
 
 
+def users(sid: str) -> list[str]:
+    from .agents import list_agents
+    return [a.name for a in list_agents() if sid in a.skills]
+
+
+def list_with_users() -> list[dict]:
+    return [{**s, "gatos": users(s["id"])} for s in list_skills()]
+
+
 def delete(sid: str) -> None:
     load(sid)
+    who = users(sid)
+    if who:
+        raise ValueError(f"a skill está com: {', '.join(who)}. Tire dela na tela Gatos antes de apagar.")
     (SKILLS_DIR / f"{sid}.md").unlink()
 
 
-def for_agent(especialidade: str) -> list[dict]:
-    return [s for s in list_skills() if not s["especialidades"] or especialidade in s["especialidades"]]
+def for_agent(agent) -> list[dict]:
+    """As skills que o dono deu para este gato (ignora id que sumiu)."""
+    out = []
+    for sid in getattr(agent, "skills", None) or []:
+        try:
+            out.append(load(sid))
+        except (FileNotFoundError, ValueError):
+            pass
+    return out
 
 
-def prompt_for(especialidade: str, limit: int = 12000) -> str:
+def prompt_for(agent, limit: int = 12000) -> str:
     out, used = [], 0
-    for s in for_agent(especialidade):
+    for s in for_agent(agent):
         block = f"### {s['titulo']}\n{s['descricao']}\n{s['corpo']}".strip()
         if used + len(block) > limit:
             out.append(f"### {s['titulo']} (cortada: grande demais para o prompt)")
@@ -80,15 +95,15 @@ def prompt_for(especialidade: str, limit: int = 12000) -> str:
     return "\n\n".join(out)
 
 
-def export_for(especialidade: str, dest: Path) -> int:
-    """Escreve as skills da especialidade no formato nativo do OpenHands (AgentSkills): dest/<id>/SKILL.md.
+def export_for(agent, dest: Path) -> int:
+    """Escreve as skills do gato no formato nativo do OpenHands (AgentSkills): dest/<id>/SKILL.md.
 
     O OpenHands lista nome + descrição de cada uma no prompt e só lê o arquivo inteiro quando precisa, então dá para
     ter muitas skills sem encher o contexto."""
     import shutil
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
-    items = for_agent(especialidade)
+    items = for_agent(agent)
     for s in items:
         desc = (s["descricao"] or s["titulo"]).replace("\n", " ")
         front = yaml.safe_dump({"name": s["id"], "description": f"{s['titulo']}: {desc}"[:1000]}, allow_unicode=True, sort_keys=False)
