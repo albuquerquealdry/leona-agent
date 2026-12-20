@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
 
-from . import agents, alvos, apps, chat, execucao, keys, ops, planner, projetos, provedores, skills
+from . import agents, alvos, apps, catalogo, chat, execucao, keys, ops, planner, projetos, provedores, skills
 from .config import GATEWAY_KEY, GATEWAY_URL, ROOT
 
 WEB = ROOT / "web" / "out"   # gerado por `npm run build` em web/ (Next.js, export estático)
@@ -131,6 +131,8 @@ def make_handler(port: int):
                 return self._run(provedores.view)
             if route == "/api/ops/chave":
                 return self._run(lambda: {"chave": ops.public_key()})
+            if route == "/api/gatos/catalogo":
+                return self._run(catalogo.load)
             if route == "/api/alvos/tipos":
                 return self._run(alvos.tipos_view)
             if route == "/api/skills":

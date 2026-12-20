@@ -37,3 +37,7 @@ export type Plano = { ok: boolean; texto: string; mudancas: Record<string, strin
 export type CampoAlvo = { id: string; label: string; tipo: "texto" | "segredo" | "sim_nao"; obrigatorio: boolean; exemplo: string; ajuda: string; padrao: string };
 export type TipoAlvo = { id: string; nome: string; provider: string; como_preparar: string; campos: CampoAlvo[] };
 export type Alvo = { nome: string; tipo: string; segredos_ok: Record<string, boolean>; [campo: string]: unknown };
+export type Jeito = { id: string; label: string; resumo: string; texto: string };
+export type Regra = { id: string; grupo: string; label: string; texto: string };
+export type ModeloGato = { id: string; titulo: string; resumo: string; papel: Papel; especialidade: string; role: string; jeito: string; regras: string[]; temperature?: number; cat: CatSpec };
+export type Catalogo = { nomes: string[]; jeitos: Jeito[]; regras: Regra[]; modelos: ModeloGato[] };
