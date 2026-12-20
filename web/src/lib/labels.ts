@@ -11,7 +11,7 @@ export const ETAPAS: Etapa[] = ["ideia", "escopo", "time", "cards", "pronto"];
 
 export const ESPECIALIDADE: Record<string, string> = {
   produto: "produto", front: "front-end", back: "back-end", fullstack: "full-stack", mobile: "mobile",
-  dados: "dados", infra: "infra", qa: "testes", design: "design", docs: "documentação",
+  dados: "dados", infra: "infra", qa: "testes", design: "design", docs: "documentação", sre: "SRE / operações", redes: "redes",
 };
 export const PAPEL = { lider: "Líder", time: "Time" } as const;
 

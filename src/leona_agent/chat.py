@@ -15,8 +15,8 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-from . import apps, execucao, llm, openhands, planner, projetos
-from .agents import Agent, list_agents
+from . import apps, execucao, llm, openhands, ops, planner, projetos, skills
+from .agents import OPS, Agent, list_agents
 from .config import DATA_DIR
 
 _lock = threading.Lock()
@@ -142,6 +142,17 @@ def situation(p: dict, agent: Agent) -> str:
                 line += "\n  meu computador ainda está ligando (o OpenHands leva uns 45 s)"
         lines.append(line)
     app = apps.status(p["slug"])
+    if agent.especialidade in OPS:
+        hs = ops.hosts(p)
+        lines.append("\nMáquinas do projeto (só estas; o dono que ensinou):\n" + ("\n".join(
+            f"- {h['nome']}: {h['usuario']}@{h['endereco']}:{h['porta']}" + (f" ({h['papel']})" if h.get("papel") else "")
+            + (f"\n  notas do dono: {h['notas']}" if h.get("notas") else "") for h in hs) or
+            "(nenhuma ainda: peça ao dono para cadastrar na seção Ambiente do projeto)"))
+        recent_ops = ops.history(p["slug"], 6)
+        if recent_ops:
+            lines.append("Últimos comandos nas máquinas: " + "; ".join(
+                f"{e.get('quem')}@{e.get('host')}: {e.get('comando')}" + (" (recusado)" if e.get("recusado") else
+                " (esperando OK)" if e.get("pendente") else f" -> {e.get('codigo')}") for e in recent_ops))
     out = "Meus cards:\n" + ("\n".join(lines) or "(nenhum card meu neste projeto)")
     out += f"\n\nApp rodando local agora: {app['url']} (versão do {app['card']})" if app and app.get("url") else "\n\nNenhum app rodando local agora."
     r = p.get("resumo", {})
@@ -159,7 +170,8 @@ def situation(p: dict, agent: Agent) -> str:
 
 
 def system_for(p: dict, agent: Agent) -> str:
-    out = (f"Você é {agent.display}, um gato do time de desenvolvimento do dono. {agent.role}".strip()
+    team = "de operações (SRE/redes)" if agent.especialidade in OPS else "de desenvolvimento"
+    out = (f"Você é {agent.display}, um gato do time {team} do dono. {agent.role}".strip()
            + (f"\nSeu jeito: {agent.personality}" if agent.personality else "")
            + f"\n\nVocê está no projeto \"{p['nome']}\". Você programa os seus cards usando o OpenHands, um agente que roda "
              "num computador isolado (um container): o que ele faz é o que você está fazendo. Fale em primeira pessoa, "
@@ -179,6 +191,21 @@ def system_for(p: dict, agent: Agent) -> str:
              "pra você ver?\"). Não ofereça ajustes sem o dono pedir e não pergunte se deve avisar: avisar é automático. "
              "Nunca cite o nome das ferramentas "
              "nem use crases para elas: fale como gente (\"posso rodar local pra você ver?\").")
+    if agent.especialidade in OPS:
+        out += ("\n\nVOCÊ É DO TIME DE OPERAÇÕES (SRE/redes): cuida das máquinas do projeto listadas no AGORA, por SSH.\n"
+                "- rodar_comando(maquina, comando): roda um comando shell numa máquina. Use para diagnosticar (status, logs, "
+                "disco, rede, processos) e para manutenção (reiniciar serviço, limpar log, recarregar config). Um comando por "
+                "vez, curto, não interativo (nada de vim/top sem -b/less); prefira comandos com saída enxuta (| tail, | head).\n"
+                "- testar_conexao(maquina): confere se consigo entrar na máquina.\n"
+                "Mudança ESTRUTURAL (instalar pacote, criar usuário, mexer em /etc, abrir porta, subir serviço novo) não se faz "
+                "direto: vira IaC num card do time de operações; proponha ao dono e diga que o líder cria o card.\n"
+                "Comando perigoso (apagar recursivo, desligar, mexer em firewall/SSH/disco) precisa do OK do dono: mostre o "
+                "comando exato e a máquina e pergunte; só rode de novo se ele disser que sim.\n"
+                "Responda com o que você VIU na saída dos comandos, nunca com suposição. Se não tiver máquina cadastrada, "
+                "peça para o dono cadastrar na seção Ambiente do projeto.")
+    taught = skills.prompt_for(agent.especialidade)
+    if taught:
+        out += f"\n\nSKILLS que o dono te ensinou (siga à risca):\n{taught}"
     if agent.system:
         out += f"\n\nInstruções do dono para você:\n{agent.system}"
     if agent.memory:
@@ -199,6 +226,17 @@ TOOLS = [
     {"type": "function", "function": {"name": "parar_local", "description": "Derruba o app que está rodando local.",
                                       "parameters": {"type": "object", "properties": {}}}},
 ]
+OPS_TOOLS = [
+    {"type": "function", "function": {"name": "rodar_comando", "description": "Roda um comando shell numa máquina do projeto, por SSH.",
+                                      "parameters": {"type": "object", "properties": {"maquina": STR, "comando": STR}, "required": ["maquina", "comando"]}}},
+    {"type": "function", "function": {"name": "testar_conexao", "description": "Confere se dá para entrar na máquina.",
+                                      "parameters": {"type": "object", "properties": {"maquina": STR}, "required": ["maquina"]}}},
+]
+OK = re.compile(r"\b(pode|roda|rode|manda|vai|sim|s|ok|autorizo|aprovo|confirmo|bora|segue)\b", re.I)
+
+
+def tools_for(agent: Agent) -> list:
+    return TOOLS + OPS_TOOLS if agent.especialidade in OPS else TOOLS
 
 
 def _my_review_card(p: dict, agent: Agent) -> str | None:
@@ -272,6 +310,15 @@ def make_call_tool(slug: str, agent: Agent, owner_text: str, log: list):
                                      "(refazer descarta a versão em revisão)")
                 execucao.redo(slug, args["card"], args.get("feedback", owner_text))
                 r = f"{args['card']} voltou para fazer de novo com o pedido do dono; já comecei"
+            elif name == "rodar_comando":
+                if agent.especialidade not in OPS:
+                    raise ValueError("só o time de operações mexe nas máquinas")
+                r = ops.execute(slug, agent.name, args["maquina"], args["comando"], owner_ok=bool(OK.search(owner_text)))
+            elif name == "testar_conexao":
+                if agent.especialidade not in OPS:
+                    raise ValueError("só o time de operações mexe nas máquinas")
+                t = ops.test_host(slug, args["maquina"])
+                r = (f"conectei: {t['saida'].strip()[:400]}" if t["ok"] else f"ERRO: não consegui entrar ({t['codigo']}): {t['saida'][-600:]}")
             elif name == "executar":
                 v = execucao.start(slug, args.get("card"))
                 r = f"comecei o {v['rodando']}"
@@ -279,7 +326,7 @@ def make_call_tool(slug: str, agent: Agent, owner_text: str, log: list):
                 r = f"ERRO: ferramenta desconhecida {name}"
         except (ValueError, KeyError, RuntimeError, openhands.Unavailable) as e:
             r = f"ERRO: {e}"
-        log.append({"ferramenta": name, "resultado": r})
+        log.append({"ferramenta": name, "resultado": r[:1500]})
         return r
     return call
 
@@ -325,7 +372,7 @@ def _answer_inner(slug: str, agent: Agent, text: str, chat) -> None:
     history = [{"role": "user" if m["quem"] == "voce" else "assistant", "content": m["texto"]} for m in mine]
     log: list = []
     try:
-        reply = chat(agent, system_for(p, agent), history, tools=TOOLS, call_tool=make_call_tool(slug, agent, text, log),
+        reply = chat(agent, system_for(p, agent), history, tools=tools_for(agent), call_tool=make_call_tool(slug, agent, text, log),
                      session=f"chat-{slug}-{name}")
         texto, custo = reply.text.strip() or "Feito.", reply.cost_usd
     except llm.BudgetExceeded as e:

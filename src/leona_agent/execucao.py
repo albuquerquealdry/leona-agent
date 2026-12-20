@@ -209,6 +209,10 @@ def task_for(p: dict, card: dict, st: dict) -> str:
         out.append(f"Instruções do dono para você:\n{agent.system}")
     if agent.memory:
         out.append("O que você lembra:\n" + "\n".join(f"- {m}" for m in agent.memory))
+    from . import skills
+    taught = skills.prompt_for(agent.especialidade)
+    if taught:
+        out.append(f"## Skills que o dono te ensinou (siga à risca)\n{taught}")
     out.append(f"## Projeto \"{p['nome']}\"\nObjetivo: {r.get('objetivo') or '-'}\nPara quem: {r.get('publico') or '-'}\n"
                f"Stack: {r.get('stack') or 'a que fizer mais sentido'}\nFora do escopo: {r.get('fora_do_escopo') or '-'}")
     out.append(f"## Parte {seg['id']}: {seg['nome']}\n{seg['objetivo']}")

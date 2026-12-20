@@ -6,6 +6,7 @@ import type { Agente, Card, Fala, Projeto } from "@/lib/types";
 import { ETAPA, ETAPAS, ESPECIALIDADE } from "@/lib/labels";
 import { AgentCat, byName } from "@/components/AgentCat";
 import { CardDrawer, StatusTag } from "@/components/CardDrawer";
+import Ambiente from "@/components/Ambiente";
 
 const STARTERS = ["Quero um app de agenda de contatos com uma API e uma tela simples", "Tenho uma ideia, mas ainda está crua. Me ajuda a pensar?", "Quero adicionar uma feature num projeto que já existe"];
 
@@ -227,6 +228,8 @@ function Plan({ p, cats, onReady, onAsk, onChange }: { p: Projeto; cats: Record<
           ))}
         </div>
       </div>
+
+      {(team.some((a) => a.especialidade === "sre" || a.especialidade === "redes") || (p.ambiente?.hosts?.length ?? 0) > 0) && <Ambiente p={p} onChange={onChange} />}
 
       {p.etapa === "pronto" || p.execucao.feitos > 0 ? <ExecBar p={p} cats={cats} onOpen={setOpen} onChange={onChange} /> : <ReadyBar p={p} onReady={onReady} onAsk={onAsk} />}
       {openCard && <CardDrawer p={p} c={openCard} cat={cats[openCard.responsavel]} onClose={() => setOpen(null)} onChange={onChange} />}

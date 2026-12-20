@@ -15,7 +15,7 @@ export type Projeto = {
   slug: string; nome: string; lider: string; etapa: Etapa; criado: string; atualizado: string; custo: number;
   resumo: { problema: string; objetivo: string; publico: string; stack: string; fora_do_escopo: string; notas: string };
   segmentos: Segmento[]; lacunas: { especialidade: string; motivo: string }[]; cards: Card[]; conversa: Fala[];
-  problemas: string[]; ordem: string[]; execucao: Execucao; chat: Fala[]; app: { card: string; url: string | null; subindo?: boolean } | null; pensando?: string | null;
+  problemas: string[]; ordem: string[]; execucao: Execucao; chat: Fala[]; app: { card: string; url: string | null; subindo?: boolean } | null; pensando?: string | null; ambiente?: { hosts: Host[] };
 };
 export type ProjetoItem = { slug: string; nome: string; lider: string; etapa: Etapa; atualizado: string; custo: number; segmentos: number; cards: number; objetivo: string };
 
@@ -30,3 +30,6 @@ export type Provider = { id: string; nome: string; chave: string; chave_ok: bool
 export type Modelo = { nome: string; provider: string; id: string; gratis: boolean; em_uso: string[]; no_ar: boolean; reserva: string | null };
 export type Provedores = { providers: Provider[]; modelos: Modelo[]; gateway_ok: boolean; pendente: boolean };
 export type CatalogoItem = { id: string; nome: string; contexto: number | null; ferramentas: boolean; gratis: boolean; sugestao: string };
+export type Host = { nome: string; endereco: string; porta: number; usuario: string; papel: string; notas: string };
+export type OpsEntry = { em: string; quem: string; host: string; comando: string; classe: string; codigo?: number; recusado?: string; pendente?: string };
+export type Skill = { id: string; titulo: string; descricao: string; especialidades: string[]; corpo: string };

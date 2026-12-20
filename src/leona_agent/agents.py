@@ -12,7 +12,8 @@ import yaml
 from .config import AGENTS_DIR
 
 PAPEIS = ("lider", "time")
-ESPECIALIDADES = ("produto", "front", "back", "fullstack", "mobile", "dados", "infra", "qa", "design", "docs")
+ESPECIALIDADES = ("produto", "front", "back", "fullstack", "mobile", "dados", "infra", "qa", "design", "docs", "sre", "redes")
+OPS = ("sre", "redes")     # time de operações: mexe nas máquinas do projeto (ops.py)
 CAT_SHAPES = ("sitting", "round", "box", "pointy")
 CAT_PATTERNS = ("none", "spots", "stripes", "patch")
 CAT_ACCESSORIES = ("none", "glasses", "headphones", "magnifier", "monocle", "hat", "bow", "scarf", "bell", "star")

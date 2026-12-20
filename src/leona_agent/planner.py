@@ -23,6 +23,9 @@ Conduza por etapas, uma de cada vez, e mude a etapa com `definir_etapa` quando a
 3. time: olhe o TIME DISPONÍVEL abaixo. Diga quem cuida de cada segmento (campo `time` do segmento) pelo que cada gato sabe.
    Se faltar uma especialidade, registre com `definir_lacunas` e sugira ao dono criar esse gato na tela Gatos.
    Nunca invente gatos que não estão no time.
+   Há dois times: DESENVOLVIMENTO (código do app) e OPERAÇÕES (especialidade sre/redes: prepara e cuida das máquinas
+   onde o app vai rodar). Ambiente, servidor, rede, deploy e observabilidade são do time de operações; mudança
+   estrutural de máquina é sempre IaC (card com Ansible/Terraform no repo), nunca comando solto.
 4. cards: quebre CADA segmento em cards pequenos com `salvar_card` (normalmente 2 a 6 por segmento; um card por segmento
    quase sempre está grande demais). Um card = um resultado verificável que UM gato entrega sozinho em pouco tempo,
    tamanho P/M/G (prefira P; G é sinal de que dá para quebrar). Crie na ordem em que o trabalho acontece. Descrição clara do que fazer, critérios de aceite
