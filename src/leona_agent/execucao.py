@@ -236,7 +236,9 @@ def task_for(p: dict, card: dict, st: dict) -> str:
                "- Faça só o que este card pede; não adiante outros cards.\n"
                "- Escreva testes quando fizer sentido e rode; deixe tudo passando.\n"
                "- Não faça git commit (o leona faz) e não deixe servidores rodando.\n"
-               "- Ao terminar, responda em PT-BR, curto: o que fez, como testar e se algum critério ficou de fora.")
+               "- Ao terminar, responda em PT-BR, curto: o que fez, como testar e se algum critério ficou de fora.\n"
+               "- Relate SÓ o que você fez de verdade neste repositório. Você não tem acesso a máquinas, servidores nem à "
+               "infraestrutura: nunca diga que analisou, testou ou aplicou algo neles.")
     return "\n\n".join(out)
 
 
@@ -308,6 +310,19 @@ def _work(slug: str, card_id: str, log: Path) -> None:
             names = [f[-1] for f in files]
             if iac.touches_iac(names) and alvos.alvos(p):   # infra mudou: o dono revisa o plano antes de aplicar
                 pl = iac.plan(slug, repo, branch, card_id)
+                if not pl["ok"]:   # erro no código (o OpenHands não tem como validar): devolve o erro e ele corrige uma vez
+                    _git(repo, "checkout", "-q", branch)
+                    fix_log = log.with_name(log.stem + "-correcao.log")
+                    fixed, fmsg = run_card(agent, repo, fix_task(p, card, pl["texto"]), fix_log)
+                    cost += max(0.0, keys.spend_of(agent.name) - before - cost)
+                    ensure_gitignore(repo)
+                    _git(repo, "add", "-A")
+                    if _git(repo, "diff", "--cached", "--name-only"):
+                        _git(repo, "commit", "-q", "--no-verify", "-m", f"{card_id}: corrige o plano da infraestrutura\n\nFeito por {agent.display} (OpenHands).")
+                    _git(repo, "checkout", "-q", "main")
+                    files = [ln.split("\t") for ln in _git(repo, "diff", "--name-status", f"main...{branch}").splitlines() if ln]
+                    pl = iac.plan(slug, repo, branch, card_id)
+                    pl["correcao"] = fmsg[:1500]
                 _set(slug, card_id, iac=pl)
                 msg += ("\n\nPlano da infraestrutura: " + _plan_line(pl)) if pl["ok"] else "\n\nO plano da infraestrutura FALHOU (veja no card)."
             _finish(slug, card_id, "revisar", msg, [{"status": f[0][0], "arquivo": f[-1]} for f in files], cost)
@@ -321,6 +336,12 @@ def _work(slug: str, card_id: str, log: Path) -> None:
     finally:
         with _lock:
             _running.pop(slug, None)
+
+
+def fix_task(p: dict, card: dict, error: str) -> str:
+    return (task_for(p, card, state(p["slug"])) + "\n\n## CORREÇÃO NECESSÁRIA\nVocê já escreveu o código deste card (está no repo). "
+            "O leona rodou o OpenTofu (init/plan) e deu ERRO. Corrija o código em infra/ para o plano passar, mexendo só no "
+            f"necessário. Confira os nomes de argumentos do provider na documentação dele.\n\nErro:\n{error[-4000:]}")
 
 
 def _plan_line(pl: dict) -> str:
@@ -395,8 +416,13 @@ def redo(slug: str, card_id: str, feedback: str) -> dict:
     p, _ = _card_in(slug, card_id, "revisar", "falhou", "pronto")    # na fila: só guarda o pedido e começa
     _stop_app_of(slug, card_id)
     _keep_attempt(repo_of(p), card_id, state(slug).get(card_id, {}).get("tentativa"))
+    prev = state(slug).get(card_id, {}).get("iac") or {}
+    if prev and not prev.get("ok"):
+        feedback += f"\n\nO plano da infraestrutura da tentativa anterior falhou com:\n{prev.get('texto', '')[-1500:]}"
+    elif prev.get("aplicado") is False:
+        feedback += f"\n\nO apply da tentativa anterior falhou com:\n{prev.get('saida_apply', '')[-1500:]}"
     _drop_branch(repo_of(p), f"card/{card_id}")
-    _set(slug, card_id, status="pronto", feedback=feedback[:2000], iac=None)
+    _set(slug, card_id, status="pronto", feedback=feedback[:4000], iac=None)
     return start(slug, card_id)
 
 

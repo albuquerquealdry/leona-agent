@@ -92,8 +92,8 @@ def _pve_context(alvo: dict, info: dict | None) -> str:
     out = [f"Proxmox VE em {alvo['url']} (nó {alvo['no']}), provider OpenTofu bpg/proxmox {PROXMOX.versao}.",
            f"Storage para discos: {alvo.get('storage') or 'local-lvm'}; bridge de rede: {alvo.get('bridge') or 'vmbr0'}."]
     if info:
-        if info.get("templates"):
-            out.append("Templates de container disponíveis: " + ", ".join(info["templates"][:20]))
+        out.append("Templates de container disponíveis: " + (", ".join(info["templates"][:20]) if info.get("templates") else
+                   "NENHUM (se precisar, baixe no código com proxmox_virtual_environment_download_file)"))
         if info.get("ids_em_uso"):
             out.append("IDs (vmid) já em uso, não reutilize: " + ", ".join(map(str, info["ids_em_uso"])))
     if alvo.get("notas"):

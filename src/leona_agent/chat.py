@@ -470,6 +470,24 @@ def card_started(slug: str, card: dict, tentativa: int) -> None:
 
 
 def card_finished(slug: str, card: dict, status: str, result: str, files: list) -> None:
+    pl = execucao.state(slug).get(card["id"], {}).get("iac") if status == "revisar" else None
+    if pl:   # card de infraestrutura: o que importa é o plano, não rodar local
+        body = _clean(result.split("\n\nPlano da infraestrutura")[0].split("\n\nO plano da infraestrutura")[0], 300)
+        if pl.get("ok") and pl.get("sem_mudanca"):
+            post(slug, card["responsavel"], f"Terminei o {card['id']}: {card['titulo']}. {body}\nO plano diz que nada muda na "
+                 "infraestrutura. Se estiver ok, me diz \"aprova\".", card=card["id"], pergunta="validar")
+        elif pl.get("ok"):
+            m = pl.get("mudancas") or {}
+            what = "; ".join(f"{k}: {', '.join(v)}" for k, v in m.items() if v) or "mudanças"
+            warn = " ATENÇÃO: este plano DESTRÓI recurso." if pl.get("destroi") else ""
+            post(slug, card["responsavel"], f"Terminei o {card['id']}: {card['titulo']}. {body}\nPlano da infraestrutura: {what}.{warn}\n"
+                 "Nada foi aplicado ainda. Confere o plano no card e, se estiver certo, me diz \"aprova\" que eu aplico.",
+                 card=card["id"], pergunta="validar")
+        else:
+            err = _clean(pl.get("texto", ""), 500)
+            post(slug, card["responsavel"], f"Escrevi o {card['id']}, mas o plano da infraestrutura falhou mesmo depois de eu tentar "
+                 f"corrigir: {err}\nQuer que eu refaça com isso em mente? (pode me dizer o que mudar)", card=card["id"], pergunta="tentar")
+        return
     if status == "revisar":
         names = ", ".join(f["arquivo"] for f in files[:6]) + (" e mais" if len(files) > 6 else "")
         post(slug, card["responsavel"], f"Terminei o {card['id']}: {card['titulo']}. {_clean(result)}\n"

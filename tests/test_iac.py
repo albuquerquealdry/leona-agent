@@ -157,3 +157,47 @@ def test_plan_refuses_code_that_runs_local_programs(ops_project, monkeypatch, tm
     assert "local-exec" in iac.check_code(work)
     (work / "main.tf").write_text('resource "x" "y" { provisioner "remote-exec" { inline = ["apt-get install -y docker.io"] } }\n')
     assert iac.check_code(work) is None
+
+
+def test_plan_error_goes_back_to_the_cat_once(ops_project, monkeypatch):
+    from leona_agent import chat
+    alvos.save(ops_project, PVE)
+    plans = iter([{"ok": False, "texto": 'An argument named "on_boot" is not expected here.', "mudancas": {}, "destroi": False},
+                  {"ok": True, "texto": "Plan: 1 to add", "mudancas": {"criar": ["proxmox_virtual_environment_vm.app"]}, "destroi": False}])
+    monkeypatch.setattr(iac, "plan", lambda *a: next(plans))
+    tasks = []
+
+    def run(agent, repo, task, log):
+        tasks.append(task)
+        (repo / "infra").mkdir(exist_ok=True)
+        (repo / "infra" / "main.tf").write_text("on_boot = true\n" if len(tasks) == 1 else "start_on_boot = true\n")
+        return True, "fiz" if len(tasks) == 1 else "corrigi"
+    monkeypatch.setattr(E, "run_card", run)
+    v = E.start(ops_project, background=False)
+    assert len(tasks) == 2 and "CORREÇÃO NECESSÁRIA" in tasks[1] and "on_boot" in tasks[1]
+    c = v["cards"]["C1"]
+    assert c["status"] == "revisar" and c["iac"]["ok"] and c["iac"]["correcao"] == "corrigi"
+    assert "nunca diga que analisou" in tasks[0]
+    last = chat.messages(ops_project)[-1]
+    assert "Plano da infraestrutura: criar: proxmox_virtual_environment_vm.app" in last["texto"] and "rode local" not in last["texto"]
+    assert last["pergunta"] == "validar"
+
+
+def test_redo_of_failed_plan_carries_the_error(ops_project, monkeypatch):
+    alvos.save(ops_project, PVE)
+    monkeypatch.setattr(iac, "plan", lambda *a: {"ok": False, "texto": "Error: template not found", "mudancas": {}, "destroi": False})
+    tasks = []
+
+    def run(agent, repo, task, log):
+        tasks.append(task)
+        (repo / "infra").mkdir(exist_ok=True)
+        (repo / "infra" / "main.tf").write_text(f"# {len(tasks)}\n")
+        return True, "ok"
+    monkeypatch.setattr(E, "run_card", run)
+    E.start(ops_project, background=False)
+    from leona_agent import chat
+    assert "falhou mesmo depois de eu tentar corrigir" in chat.messages(ops_project)[-1]["texto"]
+    monkeypatch.setattr(E, "start", lambda slug, card=None, **kw: None)
+    E.redo(ops_project, "C1", "Cara ajusta isso po")
+    fb = E.state(ops_project)["C1"]["feedback"]
+    assert fb.startswith("Cara ajusta isso po") and "template not found" in fb

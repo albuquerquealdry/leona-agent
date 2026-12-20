@@ -171,7 +171,12 @@ def task_section(slug: str, agent_pub_key: str | None) -> str:
            "- Para cada máquina/container que dá para acessar por SSH, exponha no output leona_hosts:\n"
            "  output \"leona_hosts\" { value = [{ nome = \"ct-app\", endereco = \"10.0.0.61\", usuario = \"root\" }] }\n"
            "  (endereço sem máscara; assim o time já entra nela depois de criada).\n"
-           "- Prefira container não privilegiado, IP fixo dentro da faixa que o dono indicou e um vmid livre.\n"
+           "- Siga as notas do dono no alvo: se ele pediu MÁQUINA/VM, crie VM (proxmox_virtual_environment_vm, com imagem cloud\n"
+           "  baixada por proxmox_virtual_environment_download_file e cloud-init); container LXC só se ele pedir container.\n"
+           "- Se o alvo não tiver o template/imagem que você precisa, baixe no próprio código (proxmox_virtual_environment_download_file).\n"
+           "- Docker dentro de LXC exige features { nesting = true, keyctl = true }.\n"
+           "- Use só argumentos que existem no provider na versão fixada (confira a documentação; ex: no container é start_on_boot).\n"
+           "- IP fixo dentro da faixa que o dono indicou e um vmid livre.\n"
            "- Para preparar a máquina nova (ex: instalar Docker numa VM/CT Ubuntu), use provisioner \"remote-exec\" com\n"
            "  connection { type = \"ssh\", host = <ip>, user = <usuario>, private_key = file(\"/keys/leona_ops\") }.\n"
            "  Proibido: local-exec, data \"external\" e providers external/local (o leona recusa o plano)."]
