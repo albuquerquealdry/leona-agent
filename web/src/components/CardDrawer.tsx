@@ -55,7 +55,7 @@ export function CardDrawer({ p, c, cat, onClose, onChange }: { p: Projeto; c: Ca
         {ex.status === "pronto" && p.etapa === "pronto" && (
           <div className="exec-box">
             {deps.length ? <span className="muted">Espera {deps.join(", ")} ser aprovado.</span>
-              : p.execucao.rodando ? <span className="muted">O card {p.execucao.rodando} está rodando; um de cada vez.</span>
+              : p.execucao.rodando ? <span className="muted">O card {p.execucao.rodando} está rodando{p.execucao.passo ? ` (${p.execucao.passo})` : ""}; um de cada vez.</span>
               : <span className="muted">{cat?.nick ?? "O gato"} programa este card com o OpenHands, numa branch separada. Nada entra no projeto sem você aprovar.</span>}
             {ex.feedback && <span className="muted">Ajuste pendente: {ex.feedback}</span>}
             <button className="btn" disabled={busy || !canRun} onClick={() => act("executar", { card: c.id })}>{busy ? "Começando…" : `Executar ${c.id}`}</button>

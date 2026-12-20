@@ -1,0 +1,313 @@
+"""RUNTIME DE EXECUÇÃO (fase 12, etapa 1): o ciclo de um card é um grafo LangGraph com checkpoint no Postgres,
+executado por um processo `leona worker` separado do painel.
+
+- O painel só ENFILEIRA (tabela `runs`); quem executa é o worker. Reiniciar o painel não derruba card nenhum.
+- Cada passo do grafo é gravado (checkpoint) antes do próximo começar. Se o worker morrer, ao subir ele retoma os
+  runs que estavam 'rodando' do último passo concluído (o passo interrompido roda de novo; o OpenHands em particular
+  recomeça a tentativa).
+- Um run ativo por projeto (índice único parcial).
+
+Grafo do card:
+  executar (OpenHands) -> commitar -> [card mexeu em infra/?] -> planejar -> [falhou e ainda não corrigiu?] -> corrigir -> planejar
+                                   \\-> finalizar                         \\-> finalizar
+"""
+import os
+import socket
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from . import execucao as E
+from . import keys, projetos
+from .agents import load_agent
+
+PASSOS = {"executar": "o gato está trabalhando no OpenHands", "commitar": "guardando o que ele fez (git)",
+          "planejar": "rodando o plano da infraestrutura", "corrigir": "o gato está corrigindo o plano",
+          "finalizar": "fechando o card"}
+
+
+def db_url(dbname: str = "leona") -> str:
+    if os.environ.get("LEONA_DATABASE_URL"):
+        return os.environ["LEONA_DATABASE_URL"]
+    host = os.environ.get("LEONA_DB_HOST", "127.0.0.1")
+    return f"postgresql://postgres:{os.environ.get('POSTGRES_PASSWORD', '')}@{host}:{os.environ.get('POSTGRES_PORT', '5432')}/{dbname}"
+
+
+# ---------- fila de runs (Postgres) ----------
+
+SCHEMA = """
+create table if not exists runs (
+  id bigserial primary key, slug text not null, card text not null, tentativa int not null,
+  status text not null default 'pendente',          -- pendente | rodando | fim | erro
+  passo text not null default '', worker text not null default '', erro text not null default '',
+  criado timestamptz not null default now(), atualizado timestamptz not null default now());
+create unique index if not exists runs_um_ativo_por_projeto on runs (slug) where status in ('pendente', 'rodando');
+"""
+
+
+def _connect():
+    import psycopg
+    return psycopg.connect(db_url(), autocommit=True, connect_timeout=5)
+
+
+def ensure_db() -> None:
+    import psycopg
+    try:
+        with _connect() as c:
+            c.execute(SCHEMA)
+            return
+    except psycopg.OperationalError as e:
+        if 'database "leona" does not exist' not in str(e):
+            raise
+    with psycopg.connect(db_url("postgres"), autocommit=True, connect_timeout=5) as c:
+        c.execute("create database leona")
+    with _connect() as c:
+        c.execute(SCHEMA)
+
+
+@contextmanager
+def _db():
+    with _connect() as c:
+        yield c
+
+
+def enqueue(slug: str, card: str, tentativa: int) -> None:
+    import psycopg
+    try:
+        with _db() as c:
+            c.execute("insert into runs (slug, card, tentativa) values (%s, %s, %s)", (slug, card, tentativa))
+    except psycopg.errors.UniqueViolation:
+        raise ValueError("já tem um card rodando ou na fila neste projeto") from None
+
+
+def active(slug: str) -> dict | None:
+    try:
+        with _db() as c:
+            r = c.execute("select card, status, passo from runs where slug=%s and status in ('pendente','rodando')", (slug,)).fetchone()
+    except Exception:  # noqa: BLE001 - banco fora do ar não derruba a tela
+        return None
+    return {"card": r[0], "status": r[1], "passo": r[2], "descricao": PASSOS.get(r[2], "na fila do worker")} if r else None
+
+
+def any_active() -> bool:
+    try:
+        with _db() as c:
+            return bool(c.execute("select 1 from runs where status in ('pendente','rodando') limit 1").fetchone())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _set_run(run_id: int, **fields) -> None:
+    sets = ", ".join(f"{k}=%s" for k in fields) + ", atualizado=now()"
+    with _db() as c:
+        c.execute(f"update runs set {sets} where id=%s", (*fields.values(), run_id))
+
+
+# ---------- o grafo do card ----------
+
+class CardState(TypedDict, total=False):
+    slug: str
+    card: str
+    tentativa: int
+    run_id: int
+    ok: bool
+    msg: str
+    custo: float
+    gasto_antes: float
+    arquivos: list
+    plano: dict
+    correcoes: int
+    cancelado: bool
+
+
+def _ctx(s: CardState):
+    p = projetos.load(s["slug"])
+    card = next(c for c in p["cards"] if c["id"] == s["card"])
+    return p, card, load_agent(card["responsavel"]), E.repo_of(p)
+
+
+def _passo(s: CardState, nome: str) -> None:
+    if s.get("run_id"):
+        _set_run(s["run_id"], passo=nome)
+
+
+def _log(s: CardState, sufixo: str = "") -> Path:
+    return E.DATA_DIR / "execucoes" / s["slug"] / f"{s['card']}-{s['tentativa']}{sufixo}.log"
+
+
+def executar(s: CardState) -> CardState:
+    _passo(s, "executar")
+    p, card, agent, repo = _ctx(s)
+    E._git(repo, "checkout", "-q", "-f", "-B", f"card/{s['card']}", "main")   # retomar aqui = recomeçar a tentativa limpa:
+    E._git(repo, "clean", "-fdq")                                            # sem arquivos de um OpenHands que morreu no meio
+    before = keys.spend_of(agent.name)
+    ok, msg = E.run_card(agent, repo, E.task_for(p, card, E.state(s["slug"])), _log(s))
+    cur = E.state(s["slug"]).get(s["card"], {})
+    cancel = cur.get("status") != "fazendo" or cur.get("tentativa") != s["tentativa"]
+    return {"ok": ok, "msg": msg, "gasto_antes": before, "custo": max(0.0, keys.spend_of(agent.name) - before), "cancelado": cancel}
+
+
+def _commit(repo: Path, card: dict, agent, titulo: str) -> list:
+    branch = f"card/{card['id']}"
+    E._git(repo, "checkout", "-q", branch)
+    E.ensure_gitignore(repo)
+    E._git(repo, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".next", "node_modules", ".npm", check=False)
+    E._git(repo, "add", "-A")
+    if E._git(repo, "diff", "--cached", "--name-only"):
+        E._git(repo, "commit", "-q", "--no-verify", "-m", f"{titulo}\n\nFeito por {agent.display} (OpenHands).")
+    files = [ln.split("\t") for ln in E._git(repo, "diff", "--name-status", f"main...{branch}").splitlines() if ln]
+    E._git(repo, "checkout", "-q", "main")
+    return [{"status": f[0][0], "arquivo": f[-1]} for f in files]
+
+
+def commitar(s: CardState) -> CardState:
+    _passo(s, "commitar")
+    _, card, agent, repo = _ctx(s)
+    return {"arquivos": _commit(repo, card, agent, f"{s['card']}: {card['titulo']}")}
+
+
+def planejar(s: CardState) -> CardState:
+    _passo(s, "planejar")
+    from . import iac
+    p, _, _, repo = _ctx(s)
+    pl = iac.plan(s["slug"], repo, f"card/{s['card']}", s["card"])
+    if (s.get("plano") or {}).get("correcao"):     # o plano depois da correção carrega o que o gato disse ao corrigir
+        pl["correcao"] = s["plano"]["correcao"]
+    return {"plano": pl}
+
+
+def corrigir(s: CardState) -> CardState:
+    _passo(s, "corrigir")
+    p, card, agent, repo = _ctx(s)
+    E._git(repo, "checkout", "-q", f"card/{s['card']}")
+    _, fmsg = E.run_card(agent, repo, E.fix_task(p, card, s["plano"]["texto"]), _log(s, "-correcao"))
+    arquivos = _commit(repo, card, agent, f"{s['card']}: corrige o plano da infraestrutura")
+    return {"correcoes": s.get("correcoes", 0) + 1, "arquivos": arquivos, "custo": max(0.0, keys.spend_of(agent.name) - s.get("gasto_antes", 0.0)),
+            "plano": {**s["plano"], "correcao": fmsg[:1500]}}
+
+
+def finalizar(s: CardState) -> CardState:
+    _passo(s, "finalizar")
+    if s.get("cancelado"):
+        return {}
+    p, _, _, repo = _ctx(s)
+    branch, files, msg, cost = f"card/{s['card']}", s.get("arquivos") or [], s.get("msg", ""), s.get("custo", 0.0)
+    if not s.get("ok"):
+        E._drop_branch(repo, branch)
+        E._finish(s["slug"], s["card"], "falhou", msg, [], cost)
+    elif not files:
+        E._drop_branch(repo, branch)
+        E._finish(s["slug"], s["card"], "falhou", f"não mudou nenhum arquivo. O que ele disse: {msg}", [], cost)
+    else:
+        pl = s.get("plano")
+        if pl:
+            E._set(s["slug"], s["card"], iac=pl)
+            msg += ("\n\nPlano da infraestrutura: " + E._plan_line(pl)) if pl["ok"] else "\n\nO plano da infraestrutura FALHOU (veja no card)."
+        E._finish(s["slug"], s["card"], "revisar", msg, files, cost)
+    return {}
+
+
+def _depois_commit(s: CardState) -> str:
+    if s.get("cancelado") or not s.get("ok") or not s.get("arquivos"):
+        return "finalizar"
+    from . import alvos, iac
+    p = projetos.load(s["slug"])
+    return "planejar" if iac.touches_iac([f["arquivo"] for f in s["arquivos"]]) and alvos.alvos(p) else "finalizar"
+
+
+def _depois_plano(s: CardState) -> str:
+    return "corrigir" if not s["plano"]["ok"] and s.get("correcoes", 0) < 1 else "finalizar"
+
+
+def build():
+    g = StateGraph(CardState)
+    for name, fn in (("executar", executar), ("commitar", commitar), ("planejar", planejar), ("corrigir", corrigir), ("finalizar", finalizar)):
+        g.add_node(name, fn)
+    g.add_edge(START, "executar")
+    g.add_conditional_edges("executar", lambda s: END if s.get("cancelado") else "commitar", ["commitar", END])
+    g.add_conditional_edges("commitar", _depois_commit, ["planejar", "finalizar"])
+    g.add_conditional_edges("planejar", _depois_plano, ["corrigir", "finalizar"])
+    g.add_edge("corrigir", "planejar")
+    g.add_edge("finalizar", END)
+    return g
+
+
+def run_inline(slug: str, card: str, tentativa: int) -> None:
+    """Roda o grafo no próprio processo, sem banco (testes e modo sem worker)."""
+    from langgraph.checkpoint.memory import InMemorySaver
+    graph = build().compile(checkpointer=InMemorySaver())
+    try:
+        _invoke(graph, {"slug": slug, "card": card, "tentativa": tentativa, "correcoes": 0}, slug, card, tentativa)
+    except Exception:  # noqa: BLE001 - já virou card falhou dentro do _invoke
+        pass
+
+
+def _thread(slug: str, card: str, tentativa: int) -> dict:
+    return {"configurable": {"thread_id": f"{slug}:{card}:{tentativa}"}}
+
+
+def _invoke(graph, entrada, slug: str, card: str, tentativa: int) -> None:
+    try:
+        graph.invoke(entrada, _thread(slug, card, tentativa), durability="sync")
+    except Exception as e:  # noqa: BLE001 - erro em qualquer passo vira card falhou, como antes
+        try:
+            E._drop_branch(E.repo_of(projetos.load(slug)), f"card/{card}")
+        except Exception:  # noqa: BLE001
+            pass
+        E._finish(slug, card, "falhou", f"{type(e).__name__}: {e}", [], 0.0)
+        raise
+
+
+# ---------- o worker ----------
+
+def _run_one(graph, run: tuple, resume: bool) -> None:
+    run_id, slug, card, tentativa = run
+    entrada = None if resume else {"slug": slug, "card": card, "tentativa": tentativa, "correcoes": 0, "run_id": run_id}
+    try:
+        _invoke(graph, entrada, slug, card, tentativa)
+        _set_run(run_id, status="fim")
+    except Exception as e:  # noqa: BLE001
+        _set_run(run_id, status="erro", erro=f"{type(e).__name__}: {e}"[:2000])
+
+
+def worker(poll: float = 2.0) -> None:
+    from langgraph.checkpoint.postgres import PostgresSaver
+    from . import openhands
+    me = f"{socket.gethostname()}:{os.getpid()}"
+    ensure_db()
+    if os.environ.get("LEONA_FAKE_OPENHANDS"):   # só para testar o worker sem gastar modelo
+        E.run_card = _fake_openhands
+    with PostgresSaver.from_conn_string(db_url()) as cp:
+        cp.setup()
+        graph = build().compile(checkpointer=cp)
+        killed = openhands.cleanup_orphans()        # containers do worker que morreu: a tentativa recomeça
+        with _db() as c:
+            pend = c.execute("select id, slug, card, tentativa from runs where status='rodando' order by id").fetchall()
+        print(f"worker {me} no ar; containers órfãos derrubados: {killed}; retomando: {[f'{r[1]}/{r[2]}' for r in pend] or 'nada'}", flush=True)
+        for r in pend:
+            _set_run(r[0], worker=me)
+            _run_one(graph, r, resume=True)
+        while True:
+            with _db() as c:
+                r = c.execute("update runs set status='rodando', worker=%s, atualizado=now() where id = ("
+                              "select id from runs where status='pendente' order by id limit 1 for update skip locked) "
+                              "returning id, slug, card, tentativa", (me,)).fetchone()
+            if r:
+                print(f"pegou {r[1]}/{r[2]} (tentativa {r[3]})", flush=True)
+                _run_one(graph, r, resume=False)
+                print(f"terminou {r[1]}/{r[2]}", flush=True)
+            else:
+                time.sleep(poll)
+
+
+def _fake_openhands(agent, repo, task, log):
+    """Simula o OpenHands (LEONA_FAKE_OPENHANDS=segundos): espera e escreve um arquivo. Só para testes do worker."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text('{"summary": "simulado", "action": {"kind": "FileEditorAction"}}\n')
+    time.sleep(float(os.environ.get("LEONA_FAKE_OPENHANDS") or 5))
+    (repo / f"simulado-{int(time.time())}.txt").write_text("feito pelo OpenHands simulado\n")
+    return True, "fiz (simulado)"

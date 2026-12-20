@@ -47,7 +47,7 @@ def save_agent(body: dict) -> dict:
 
 def live_now() -> str:
     """Mudou o catálogo: já põe no ar (recria o gateway), a não ser que tenha card rodando."""
-    if execucao._running:
+    if execucao.busy():
         return "Salvo no arquivo. Tem card rodando, então o gateway não foi reiniciado: clique em Aplicar quando ele terminar."
     provedores.apply(False)
     return "Salvo e no ar: já dá para escolher na tela Gatos."
@@ -211,11 +211,11 @@ def make_handler(port: int):
                 return self._run(rm)
             if m := re.fullmatch(r"/api/provedores/([a-z0-9-]+)/chave", route):
                 def key():
-                    r = provedores.set_key(m[1], str(body.get("chave", "")), bool(execucao._running))
+                    r = provedores.set_key(m[1], str(body.get("chave", "")), execucao.busy())
                     return {**provedores.view(), "aviso": r["aviso"]}
                 return self._run(key)
             if route == "/api/provedores/aplicar":
-                return self._run(lambda: (provedores.apply(bool(execucao._running)), provedores.view())[1])
+                return self._run(lambda: (provedores.apply(execucao.busy()), provedores.view())[1])
             if m := re.fullmatch(r"/api/agentes/([a-z0-9-]+)/apagar", route):
                 return self._run(lambda: (agents.delete_agent(m[1]), {"ok": True})[1])
             if route == "/api/projetos":

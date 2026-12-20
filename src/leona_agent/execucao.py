@@ -54,8 +54,22 @@ def state(slug: str) -> dict:
     return json.loads(path.read_text()) if path.exists() else {}
 
 
+@__import__("contextlib").contextmanager
+def _file_lock(slug: str):
+    """Painel e worker são processos diferentes e os dois escrevem o .exec.json: trava de arquivo entre processos."""
+    import fcntl
+    path = _state_path(slug).with_suffix(".lock")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
 def _set(slug: str, card: str, **fields) -> dict:
-    with _lock:
+    with _lock, _file_lock(slug):
         st = state(slug)
         st.setdefault(card, {"tentativa": 0, "historico": []}).update(fields)
         path = _state_path(slug)
@@ -99,8 +113,28 @@ def view(p: dict) -> dict:
     nxt = next_card(p, st) if p["etapa"] == "pronto" else None
     feitos = sum(1 for c in cards.values() if c["status"] == "feito")
     return {"repo": str(repo_of(p)), "cards": cards, "proximo": nxt["id"] if nxt else None,
-            "rodando": _running.get(p["slug"]), "feitos": feitos, "total": len(p["cards"]),
+            "rodando": _active_card(p["slug"]), "passo": _active_step(p["slug"]), "feitos": feitos, "total": len(p["cards"]),
             "custo": round(sum(float(c.get("custo") or 0) for c in st.values()), 6)}
+
+
+def _active_card(slug: str) -> str | None:
+    if slug in _running:
+        return _running[slug]
+    from . import runtime
+    a = runtime.active(slug)
+    return a["card"] if a else None
+
+
+def _active_step(slug: str) -> str | None:
+    from . import runtime
+    a = runtime.active(slug) if slug not in _running else None
+    return a["descricao"] if a else None
+
+
+def busy() -> bool:
+    """Tem card rodando ou na fila em algum projeto? (reiniciar gateway/painel espera)"""
+    from . import runtime
+    return bool(_running) or runtime.any_active()
 
 
 # ---------- git do projeto ----------
@@ -250,8 +284,9 @@ def start(slug: str, card_id: str | None = None, *, background: bool = True) -> 
     if p["etapa"] != "pronto":
         raise ValueError("o projeto ainda não está pronto: termine o plano com o líder")
     with _lock:
-        if slug in _running:
-            raise ValueError(f"o card {_running[slug]} ainda está rodando")
+        running = _active_card(slug)
+        if running:
+            raise ValueError(f"o card {running} ainda está rodando")
         st = state(slug)
         card = next((c for c in p["cards"] if c["id"] == card_id), None) if card_id else next_card(p, st)
         if not card:
@@ -267,72 +302,23 @@ def start(slug: str, card_id: str | None = None, *, background: bool = True) -> 
         _clean_main(repo)
         n = st.get(card["id"], {}).get("tentativa", 0) + 1
         log = DATA_DIR / "execucoes" / slug / f"{card['id']}-{n}.log"
-        _set(slug, card["id"], status="fazendo", inicio=_now(), fim=None, log=str(log), resultado="", arquivos=[], tentativa=n)
-        _running[slug] = card["id"]
+        if background:   # quem executa é o `leona worker` (runtime.py): o painel só põe na fila
+            from . import runtime
+            runtime.enqueue(slug, card["id"], n)
+        else:
+            _running[slug] = card["id"]
+        _set(slug, card["id"], status="fazendo", inicio=_now(), fim=None, log=str(log), resultado="", arquivos=[], tentativa=n, iac=None)
     _notify("card_started", slug, card, n)
-    if background:
-        threading.Thread(target=_work, args=(slug, card["id"], log), daemon=True).start()
-    else:
+    if not background:
         _work(slug, card["id"], log)
     return view(projetos.load(slug))
 
 
 def _work(slug: str, card_id: str, log: Path) -> None:
-    branch = f"card/{card_id}"
+    """Modo sem worker (testes): roda o mesmo grafo do runtime dentro deste processo, com checkpoint em memória."""
+    from . import runtime
     try:
-        p = projetos.load(slug)
-        card = next(c for c in p["cards"] if c["id"] == card_id)
-        agent = load_agent(card["responsavel"])
-        repo = repo_of(p)
-        _git(repo, "checkout", "-q", "-B", branch, "main")
-        before = keys.spend_of(agent.name)
-        n = state(slug).get(card_id, {}).get("tentativa")
-        ok, msg = run_card(agent, repo, task_for(p, card, state(slug)), log)
-        cost = max(0.0, keys.spend_of(agent.name) - before)
-        cur = state(slug).get(card_id, {})
-        if cur.get("status") != "fazendo" or cur.get("tentativa") != n:
-            return    # o card foi encerrado por fora (painel reiniciado): não mexe em mais nada
-        ensure_gitignore(repo)
-        _git(repo, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".next", "node_modules", ".npm", check=False)
-        _git(repo, "add", "-A")
-        if _git(repo, "diff", "--cached", "--name-only"):
-            _git(repo, "commit", "-q", "--no-verify", "-m", f"{card_id}: {card['titulo']}\n\nFeito por {agent.display} (OpenHands).")
-        files = [ln.split("\t") for ln in _git(repo, "diff", "--name-status", f"main...{branch}").splitlines() if ln]
-        _git(repo, "checkout", "-q", "main")
-        if not ok:
-            _drop_branch(repo, branch)
-            _finish(slug, card_id, "falhou", msg, [], cost)
-        elif not files:
-            _drop_branch(repo, branch)
-            _finish(slug, card_id, "falhou", f"não mudou nenhum arquivo. O que ele disse: {msg}", [], cost)
-        else:
-            from . import alvos, iac
-            names = [f[-1] for f in files]
-            if iac.touches_iac(names) and alvos.alvos(p):   # infra mudou: o dono revisa o plano antes de aplicar
-                pl = iac.plan(slug, repo, branch, card_id)
-                if not pl["ok"]:   # erro no código (o OpenHands não tem como validar): devolve o erro e ele corrige uma vez
-                    _git(repo, "checkout", "-q", branch)
-                    fix_log = log.with_name(log.stem + "-correcao.log")
-                    fixed, fmsg = run_card(agent, repo, fix_task(p, card, pl["texto"]), fix_log)
-                    cost += max(0.0, keys.spend_of(agent.name) - before - cost)
-                    ensure_gitignore(repo)
-                    _git(repo, "add", "-A")
-                    if _git(repo, "diff", "--cached", "--name-only"):
-                        _git(repo, "commit", "-q", "--no-verify", "-m", f"{card_id}: corrige o plano da infraestrutura\n\nFeito por {agent.display} (OpenHands).")
-                    _git(repo, "checkout", "-q", "main")
-                    files = [ln.split("\t") for ln in _git(repo, "diff", "--name-status", f"main...{branch}").splitlines() if ln]
-                    pl = iac.plan(slug, repo, branch, card_id)
-                    pl["correcao"] = fmsg[:1500]
-                _set(slug, card_id, iac=pl)
-                msg += ("\n\nPlano da infraestrutura: " + _plan_line(pl)) if pl["ok"] else "\n\nO plano da infraestrutura FALHOU (veja no card)."
-            _finish(slug, card_id, "revisar", msg, [{"status": f[0][0], "arquivo": f[-1]} for f in files], cost)
-    except Exception as e:  # noqa: BLE001 - qualquer erro vira estado do card, o dono vê e decide
-        try:
-            p = projetos.load(slug)
-            _drop_branch(repo_of(p), branch)
-        except Exception:  # noqa: BLE001
-            pass
-        _finish(slug, card_id, "falhou", f"{type(e).__name__}: {e}", [], 0.0)
+        runtime.run_inline(slug, card_id, state(slug).get(card_id, {}).get("tentativa", 1))
     finally:
         with _lock:
             _running.pop(slug, None)
@@ -473,15 +459,18 @@ def activity(slug: str, card_id: str, tentativa: int | None = None) -> dict:
 
 
 def recover() -> None:
-    """O painel reiniciou: cards que estavam 'fazendo' viram 'falhou' e os containers que sobraram são derrubados."""
-    openhands.cleanup_orphans()
+    """O painel subiu. Cards 'fazendo' que o worker conhece (run pendente/rodando) seguem com ele; só os que ficaram
+    sem run nenhum (ex: rodavam no modelo antigo, em thread do painel) viram 'falhou'. Containers não são mexidos aqui:
+    quem limpa órfãos é o worker ao subir."""
+    from . import runtime
     folder = DATA_DIR / "projetos"
     for path in folder.glob("*.exec.json") if folder.exists() else []:
         slug = path.name[: -len(".exec.json")]
+        a = runtime.active(slug)
         for cid, s in state(slug).items():
-            if s.get("status") == "fazendo":
+            if s.get("status") == "fazendo" and not (a and a["card"] == cid):
                 try:
                     _drop_branch(PROJECTS_DIR / slug, f"card/{cid}")
                 except Exception:  # noqa: BLE001
                     pass
-                _finish(slug, cid, "falhou", "o painel reiniciou no meio do trabalho; execute de novo", [], 0.0)
+                _finish(slug, cid, "falhou", "ficou sem execução (o worker não tinha esse card); execute de novo", [], 0.0)

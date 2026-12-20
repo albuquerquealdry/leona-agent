@@ -269,7 +269,7 @@ function ExecBar({ p, cats, onOpen, onChange }: { p: Projeto; cats: Record<strin
       <span className="progress"><i style={{ width: `${(ex.feitos / Math.max(1, ex.total)) * 100}%` }} /></span>
       <b>{ex.feitos} de {ex.total} feitos</b><span className="muted">· US$ {ex.custo.toFixed(4)} · código em <span className="mono">{ex.repo.replace(/^\/Users\/[^/]+/, "~")}</span></span>
       <span className="grow" />
-      {doing ? <button className="btn ghost" onClick={() => onOpen(doing.id)}><span className="dot spin" /> {doing.id} com {nick(doing)}: ver ao vivo</button>
+      {doing ? <button className="btn ghost" onClick={() => onOpen(doing.id)} title={ex.passo ?? ""}><span className="dot spin" /> {doing.id} com {nick(doing)}{ex.passo ? `: ${ex.passo}` : ": ver ao vivo"}</button>
         : review ? <button className="btn" onClick={() => onOpen(review.id)}>Revisar {review.id} de {nick(review)}</button>
         : failed ? <button className="btn" onClick={() => onOpen(failed.id)}>{failed.id} falhou: ver</button>
         : next ? <button className="btn" disabled={busy} onClick={run}>{busy ? "Começando…" : `Executar ${next.id} · ${nick(next)}`}</button>
