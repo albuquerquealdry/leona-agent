@@ -112,3 +112,23 @@ def test_skills(proj):
         skills.save({"titulo": "Reiniciar o nginx", "corpo": "x", "novo": True})
     skills.delete("padrao-de-commits")
     assert len(skills.list_skills()) == 1
+
+
+def test_skills_export_native_openhands_format(tmp_path):
+    import yaml
+    skills.save({"titulo": "Diagnosticar site", "descricao": "quando cair", "corpo": "systemctl status nginx", "especialidades": ["sre"]})
+    skills.save({"titulo": "Só front", "corpo": "x", "especialidades": ["front"]})
+    dest = tmp_path / "out"
+    assert skills.export_for("sre", dest) == 1
+    text = (dest / "diagnosticar-site" / "SKILL.md").read_text()
+    front = yaml.safe_load(text.split("---")[1])
+    assert front == {"name": "diagnosticar-site", "description": "Diagnosticar site: quando cair"}
+    assert "systemctl status nginx" in text and not (dest / "so-front").exists()
+
+
+def test_openhands_mounts_skills_read_only(tmp_path):
+    from leona_agent import openhands
+    a = agents.validate(dict(name="novelo", especialidade="sre", model="m"))
+    out = openhands.argv(tmp_path, "x", a, {}, "tarefa", tmp_path / "sk")
+    assert f"{(tmp_path / 'sk').resolve()}:/home/agente/.openhands/skills:ro" in out
+    assert not any(".openhands/skills" in x for x in openhands.argv(tmp_path, "x", a, {}, "tarefa"))   # sem skills, sem mount

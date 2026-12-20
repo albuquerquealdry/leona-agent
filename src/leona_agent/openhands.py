@@ -48,28 +48,44 @@ def env_for(agent: Agent) -> dict[str, str]:
     }
 
 
-def argv(repo: Path, name: str, agent: Agent, env: dict, task: str) -> list[str]:
+def argv(repo: Path, name: str, agent: Agent, env: dict, task: str, skills_dir: Path | None = None) -> list[str]:
     out = ["docker", "run", "--rm", "--name", name, "--init", "--label", LABEL, "--label", f"leona.agent={agent.name}",
            "--network", NETWORK, "-v", f"{Path(repo).resolve()}:/workspace", "-w", "/workspace",
            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
            "--memory", "2g", "--cpus", "2", "--pids-limit", "512",
            "--tmpfs", "/home/agente:rw,uid=1000,gid=1000,size=512m"]
+    if skills_dir:   # skills do dono no lugar onde o OpenHands procura as skills do usuário (só leitura)
+        out += ["-v", f"{Path(skills_dir).resolve()}:/home/agente/.openhands/skills:ro"]
     for k in env:
         out += ["-e", k]
     return out + [IMAGE, "openhands", "--headless", "--json", "--override-with-envs", "--exit-without-confirmation", "-t", task]
 
 
 def run(agent: Agent, repo: Path, task: str, log_path: Path) -> tuple[bool, str]:
-    """Roda e espera. A saída vai direto para `log_path` (dá para acompanhar ao vivo). Devolve (ok, resumo)."""
-    env = env_for(agent)
+    """Roda e espera. A saída vai direto para `log_path` (dá para acompanhar ao vivo). Devolve (ok, resumo).
+
+    As skills do dono para a especialidade do gato vão numa pasta temporária montada em ~/.openhands/skills
+    (formato nativo do OpenHands), apagada no fim."""
+    import shutil
+    from . import skills
     name = f"leona-oh-{uuid.uuid4().hex[:10]}"
+    skills_dir = log_path.parent / f".skills-{name}"
+    try:
+        has = skills.export_for(agent.especialidade, skills_dir) > 0
+        return _run(agent, repo, task, log_path, name, skills_dir if has else None)
+    finally:
+        shutil.rmtree(skills_dir, ignore_errors=True)
+
+
+def _run(agent: Agent, repo: Path, task: str, log_path: Path, name: str, skills_dir: Path | None) -> tuple[bool, str]:
+    env = env_for(agent)
     proc_env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), **env}   # HOME real só para o cliente docker
     if os.environ.get("DOCKER_HOST"):
         proc_env["DOCKER_HOST"] = os.environ["DOCKER_HOST"]
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with open(log_path, "w") as log:
         try:
-            code = subprocess.run(argv(repo, name, agent, env, task), env=proc_env, stdout=log, stderr=subprocess.STDOUT,
+            code = subprocess.run(argv(repo, name, agent, env, task, skills_dir), env=proc_env, stdout=log, stderr=subprocess.STDOUT,
                                   timeout=TIMEOUT).returncode
         except subprocess.TimeoutExpired:
             subprocess.run(["docker", "rm", "-f", name], capture_output=True)

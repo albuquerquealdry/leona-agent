@@ -5,6 +5,7 @@ Os gatos recebem no prompt as skills da especialidade deles (ex: "como ver a red
 em horário comercial").
 """
 import re
+from pathlib import Path
 
 import yaml
 
@@ -77,3 +78,20 @@ def prompt_for(especialidade: str, limit: int = 12000) -> str:
         out.append(block)
         used += len(block)
     return "\n\n".join(out)
+
+
+def export_for(especialidade: str, dest: Path) -> int:
+    """Escreve as skills da especialidade no formato nativo do OpenHands (AgentSkills): dest/<id>/SKILL.md.
+
+    O OpenHands lista nome + descrição de cada uma no prompt e só lê o arquivo inteiro quando precisa, então dá para
+    ter muitas skills sem encher o contexto."""
+    import shutil
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    items = for_agent(especialidade)
+    for s in items:
+        desc = (s["descricao"] or s["titulo"]).replace("\n", " ")
+        front = yaml.safe_dump({"name": s["id"], "description": f"{s['titulo']}: {desc}"[:1000]}, allow_unicode=True, sort_keys=False)
+        (dest / s["id"]).mkdir()
+        (dest / s["id"] / "SKILL.md").write_text(f"---\n{front}---\n\n# {s['titulo']}\n\n{s['corpo']}\n")
+    return len(items)
