@@ -76,7 +76,11 @@ def _pve_test(alvo: dict, segredos: dict) -> dict:
     except ValueError:
         pass
     used = sorted(int(x["vmid"]) for x in _pve(alvo, segredos, f"/nodes/{alvo['no']}/lxc") + _pve(alvo, segredos, f"/nodes/{alvo['no']}/qemu"))
-    return {"versao": f"Proxmox VE {ver.get('version')}", "nos": nodes, "templates": tpl, "ids_em_uso": used}
+    out = {"versao": f"Proxmox VE {ver.get('version')}", "nos": nodes, "templates": tpl, "ids_em_uso": used}
+    if alvo["token_id"].startswith("root@"):
+        out["aviso"] = ("o token é do root: o time tem poder total no Proxmox. Quando der, troque por um usuário só do leona "
+                        "com papel limitado (veja 'Como preparar').")
+    return out
 
 
 def _pve_env(alvo: dict, segredos: dict) -> dict:

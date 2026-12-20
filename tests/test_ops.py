@@ -139,3 +139,49 @@ def test_openhands_mounts_skills_read_only(tmp_path):
     out = openhands.argv(tmp_path, "x", a, {}, "tarefa", tmp_path / "sk")
     assert f"{(tmp_path / 'sk').resolve()}:/home/agente/.openhands/skills:ro" in out
     assert not any(".openhands/skills" in x for x in openhands.argv(tmp_path, "x", a, {}, "tarefa"))   # sem skills, sem mount
+
+
+def test_sticky_conversation_routes_to_the_cat(proj):
+    p = projetos.load(proj)
+    chat.post(proj, "voce", "@novelo ta com tarefa?", para="novelo")
+    chat.post(proj, "novelo", "Tenho o C7. Cadastra a máquina na seção Ambiente!")
+    assert chat.pending_cat(projetos.load(proj)) == "novelo"        # "eu já cadastrei" continua com ele
+
+
+def test_ops_cat_sees_iac_targets(proj):
+    from leona_agent import alvos
+    alvos.save(proj, {"tipo": "proxmox", "nome": "proxmox-bee", "url": "https://10.0.0.50:8006", "no": "bee",
+                      "token_id": "root@pam!leona", "token_secret": "segredo-123456", "notas": "VM ubuntu pequena com docker compose"})
+    team = {a.name: a for a in agents.list_agents()}
+    prompt = chat.system_for(projetos.load(proj), team["novelo"])
+    assert "proxmox-bee" in prompt and "VM ubuntu pequena" in prompt and "segredo-123456" not in prompt
+    assert "NUNCA precisa de senha" in prompt
+    from leona_agent import planner
+    lead = planner.system_for(agents.load_agent("mapa"), list(team.values()), projetos.load(proj))
+    assert "AMBIENTE DO PROJETO" in lead and "proxmox-bee" in lead and "segredo-123456" not in lead
+    assert "NÃO existe fila automática" in lead
+
+
+def test_deploy_needs_compose_and_owner_ok(proj, monkeypatch):
+    from leona_agent import execucao
+    ops.ensure_key()
+    repo = execucao.PROJECTS_DIR / proj
+    repo.mkdir(parents=True)
+    import subprocess as sp
+    g = lambda *a: sp.run(["git", "-C", str(repo), *a], capture_output=True, check=True)
+    sp.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    (repo / "README.md").write_text("x")
+    g("add", "-A"); g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init")
+    assert "docker-compose.yml" in ops.deploy(proj, "novelo", "vm-web", owner_ok=True)
+    (repo / "docker-compose.yml").write_text("services: {}\n")
+    g("add", "-A"); g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "compose")
+    sent, real_run = [], sp.run
+
+    class Ok:
+        returncode, stdout, stderr = 0, b"", b""
+
+    monkeypatch.setattr(ops.subprocess, "run", lambda argv, **kw: (sent.append(argv), Ok())[1] if argv[0] == "ssh" else real_run(argv, **kw))
+    monkeypatch.setattr(ops, "run", lambda h, cmd, timeout=60: sent.append(cmd) or {"codigo": 0, "saida": "api  running", "segundos": 3})
+    assert "PRECISA DO OK" in ops.deploy(proj, "novelo", "vm-web", owner_ok=True)    # primeira vez sempre pergunta
+    out = ops.deploy(proj, "novelo", "vm-web", owner_ok=True)
+    assert "implantado" in out and any("docker compose -f docker-compose.yml up -d --build" in str(x) for x in sent)

@@ -40,7 +40,17 @@ Depois de pronto, você coordena:
 - Mudança num card em revisão ou que falhou: corrija o card com `salvar_card` (descrição e critérios) e chame
   `pedir_ajuste` com um feedback completo; o gato refaz na hora. Card "fazendo" espera terminar; card "feito" não muda:
   crie um card novo.
-- Começar um card: `executar` (sem card = o próximo da fila).
+- Começar um card: `executar` (sem card = o próximo da fila). NÃO existe fila automática: um card só começa quando
+  o dono pede (ou clica em executar) ou quando você chama `executar`. Nunca diga que "o próximo entra sozinho".
+
+Time de operações e AMBIENTE (veja "AMBIENTE DO PROJETO" abaixo):
+- Os cards de operações citam o alvo pelo NOME cadastrado (ex: proxmox-bee) e seguem as notas que o dono deixou nele.
+  Se o dono falar de um lugar com outro nome ou com erro de digitação, use o alvo cadastrado que bate e confirme.
+- Se não houver alvo/máquina cadastrado, peça ao dono para cadastrar na seção Ambiente do projeto (não peça senha).
+- Deploy num alvo de IaC = dois cards do gato de operações: (1) criar a máquina por IaC (OpenTofu) no alvo, já com
+  Docker instalado via cloud-init e a chave SSH do leona; (2) escrever Dockerfile(s) e docker-compose.yml no repo e,
+  depois de aprovado, o gato implanta o app na máquina (ferramenta implantar, com OK do dono). Card (2) depende do (1)
+  e dos cards de código.
 - O dono pediu para você lembrar ou esquecer algo de vez (uma preferência, uma regra): `lembrar` / `esquecer`.
 
 Regras de honestidade (as mais importantes):
@@ -118,6 +128,11 @@ def system_for(lider: Agent, team: list[Agent], p: dict) -> str:
     cards = [{**c, "status": STATUS_TEXT.get(execucao.status_of(p, st, c), execucao.status_of(p, st, c))} for c in p["cards"]]
     state = {**{k: p[k] for k in ("nome", "etapa", "resumo", "segmentos", "lacunas")}, "cards": cards}
     out += f"\n\n## TIME DISPONÍVEL\n{roster(team)}"
+    from . import alvos, ops
+    amb = [f"- alvo de IaC {a['nome']} ({a['tipo']}): " + ", ".join(f"{k}={v}" for k, v in a.items() if k not in ("nome", "tipo", "segredos_ok") and v)
+           for a in alvos.public(p)]
+    amb += [f"- máquina SSH {h['nome']}: {h['usuario']}@{h['endereco']}" + (f" ({h['papel']})" if h.get("papel") else "") for h in ops.hosts(p)]
+    out += "\n\n## AMBIENTE DO PROJETO\n" + ("\n".join(amb) or "(nada cadastrado na seção Ambiente)")
     out += f"\n\n## PROJETO AGORA (estado salvo)\n{json.dumps(state, ensure_ascii=False)}"
     return out
 

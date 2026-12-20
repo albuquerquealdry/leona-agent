@@ -16,6 +16,8 @@ import subprocess
 import threading
 from pathlib import Path
 
+import re
+
 from . import alvos
 from .config import DATA_DIR
 
@@ -45,6 +47,23 @@ def _export(repo: Path, ref: str, dest: Path) -> None:
     (dest / "_leona_backend_override.tf").write_text('terraform {\n  backend "local" {\n    path = "/state/terraform.tfstate"\n  }\n}\n')
 
 
+# O plan roda ANTES da revisão do dono: código que executa programa local no runner (com as credenciais no ambiente)
+# fica proibido. Provisionar DENTRO da máquina nova (remote-exec por SSH) pode.
+FORBIDDEN = [(r'data\s+"external"', 'data "external" (roda programa local)'), (r'"local-exec"', "provisioner local-exec"),
+             (r'provider\s+"(external|local)"', "provider external/local"), (r"\bkubeconfig\b|~/\.ssh|/root/", "caminho local da máquina do leona")]
+
+
+def check_code(work: Path) -> str | None:
+    for tf in work.rglob("*.tf"):
+        if tf.name.startswith("_leona_"):
+            continue
+        text = tf.read_text(errors="replace")
+        for pat, why in FORBIDDEN:
+            if re.search(pat, text):
+                return f"{tf.relative_to(work)} usa {why}, que o leona não permite (o plan roda antes da sua revisão)"
+    return None
+
+
 def _tofu(slug: str, work: Path, args: list[str], timeout: int = TIMEOUT) -> tuple[int, str]:
     state, cache = _base(slug) / "state", DATA_DIR / "infra" / "_plugins"
     state.mkdir(parents=True, exist_ok=True)
@@ -54,6 +73,9 @@ def _tofu(slug: str, work: Path, args: list[str], timeout: int = TIMEOUT) -> tup
             "--memory", "1g", "--pids-limit", "256", "--user", "1000:1000",
             "-v", f"{work.resolve()}:/work", "-v", f"{state.resolve()}:/state", "-v", f"{cache.resolve()}:/cache",
             "-e", "TF_PLUGIN_CACHE_DIR=/cache", "-e", "TF_IN_AUTOMATION=1", "-e", "HOME=/tmp", "-e", "TF_INPUT=0"]
+    from . import ops
+    if ops.KEY.exists():   # para provisionar a máquina nova por SSH (remote-exec), só leitura
+        argv += ["-v", f"{ops.KEY.resolve()}:/keys/leona_ops:ro"]
     for k in env:
         argv += ["-e", k]
     proc_env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), **env}
@@ -97,6 +119,9 @@ def plan(slug: str, repo: Path, ref: str, card: str) -> dict:
     work = workdir(slug, card)
     with _locks.setdefault(slug, threading.Lock()):
         _export(repo, ref, work)
+        bad = check_code(work)
+        if bad:
+            return {"ok": False, "texto": f"recusei rodar o plan: {bad}", "mudancas": {}, "destroi": False}
         code, out = _tofu(slug, work, ["init", "-input=false", "-no-color"])
         if code != 0:
             return {"ok": False, "texto": "tofu init falhou:\n" + out[-6000:], "mudancas": {}, "destroi": False}
@@ -146,7 +171,10 @@ def task_section(slug: str, agent_pub_key: str | None) -> str:
            "- Para cada máquina/container que dá para acessar por SSH, exponha no output leona_hosts:\n"
            "  output \"leona_hosts\" { value = [{ nome = \"ct-app\", endereco = \"10.0.0.61\", usuario = \"root\" }] }\n"
            "  (endereço sem máscara; assim o time já entra nela depois de criada).\n"
-           "- Prefira container não privilegiado, IP fixo dentro da faixa que o dono indicou e um vmid livre."]
+           "- Prefira container não privilegiado, IP fixo dentro da faixa que o dono indicou e um vmid livre.\n"
+           "- Para preparar a máquina nova (ex: instalar Docker numa VM/CT Ubuntu), use provisioner \"remote-exec\" com\n"
+           "  connection { type = \"ssh\", host = <ip>, user = <usuario>, private_key = file(\"/keys/leona_ops\") }.\n"
+           "  Proibido: local-exec, data \"external\" e providers external/local (o leona recusa o plano)."]
     if agent_pub_key:
         out.append(f"- Coloque esta chave pública do leona no acesso da máquina (ex: initialization.user_account.keys no container "
                    f"Proxmox), para o time entrar por SSH depois:\n  {agent_pub_key}")

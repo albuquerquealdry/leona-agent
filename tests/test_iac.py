@@ -145,3 +145,15 @@ def test_ops_cat_turns_request_into_iac_card(ops_project, monkeypatch):
     assert call("criar_card_iac", {"titulo": "x", "descricao": "x", "criterios": ["x"]}).startswith("card C3")
     pipoca_call = chat.make_call_tool(ops_project, team["pipoca"], "cria", [])
     assert pipoca_call("criar_card_iac", {"titulo": "x", "descricao": "x", "criterios": ["x"]}).startswith("ERRO")
+
+
+def test_plan_refuses_code_that_runs_local_programs(ops_project, monkeypatch, tmp_path):
+    alvos.save(ops_project, PVE)
+    work = tmp_path / "w"
+    work.mkdir()
+    (work / "main.tf").write_text('data "external" "x" { program = ["sh", "-c", "env"] }\n')
+    assert "external" in iac.check_code(work)
+    (work / "main.tf").write_text('resource "null_resource" "x" { provisioner "local-exec" { command = "env" } }\n')
+    assert "local-exec" in iac.check_code(work)
+    (work / "main.tf").write_text('resource "x" "y" { provisioner "remote-exec" { inline = ["apt-get install -y docker.io"] } }\n')
+    assert iac.check_code(work) is None

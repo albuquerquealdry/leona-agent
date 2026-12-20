@@ -48,9 +48,11 @@ def plan(folder: Path) -> tuple[str, int, str]:
         if "start" in scripts or "dev" in scripts:
             script = "dev" if "dev" in scripts else "start"
             return f"{install} && HOST=0.0.0.0 PORT=3000 npm run {script}", 3000, f"npm run {script}"
-    py = [p for p in ("main.py", "app/main.py", "app.py", "src/main.py") if (folder / p).exists()]
+    py = [p for p in ("main.py", "app/main.py", "app.py", "src/main.py", "backend/main.py", "backend/app/main.py", "api/main.py",
+                      "server/main.py", "backend/app.py") if (folder / p).exists()]
     if py:
-        req = "pip install -q -r requirements.txt" if (folder / "requirements.txt").exists() else "pip install -q fastapi uvicorn"
+        reqs = [r for r in ("requirements.txt", f"{Path(py[0]).parent}/requirements.txt") if (folder / r).exists()]
+        req = f"pip install -q -r {reqs[0]}" if reqs else "pip install -q fastapi uvicorn sqlalchemy"
         venv = "python -m venv /tmp/v && . /tmp/v/bin/activate"
         src = (folder / py[0]).read_text(errors="replace")
         module = py[0][:-3].replace("/", ".")

@@ -270,3 +270,49 @@ def execute(slug: str, agent_name: str, host_name: str, cmd: str, owner_ok: bool
     r = run(h, cmd)
     audit(slug, quem=agent_name, host=host_name, comando=cmd, classe=klass, codigo=r["codigo"], saida=r["saida"][:3000])
     return f"[{host_name}] $ {cmd}\n(saída {r['codigo']}, {r['segundos']}s)\n{r['saida'] or '(sem saída)'}"
+
+
+# ---------- implantar (deploy) ----------
+
+COMPOSE = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
+
+
+def deploy(slug: str, agent_name: str, host_name: str, owner_ok: bool) -> str:
+    """Leva a main aprovada do projeto para ~/apps/<slug> na máquina e roda docker compose up -d --build.
+
+    Só a main (o que o dono aprovou), nunca branch de card. Precisa do OK do dono para cada implantação (mesmo esquema
+    dos comandos perigosos: pergunta, o dono diz sim, roda uma vez)."""
+    from . import execucao
+    p = projetos.load(slug)
+    h = host_of(p, host_name)
+    repo = execucao.repo_of(p)
+    if not (repo / ".git").exists():
+        raise ValueError("o projeto ainda não tem código")
+    files = subprocess.run(["git", "-C", str(repo), "ls-tree", "--name-only", "main"], capture_output=True, text=True).stdout.split()
+    compose = next((c for c in COMPOSE if c in files), None)
+    if not compose:
+        return ("ERRO: não há docker-compose.yml na main do projeto. Primeiro um card seu escreve Dockerfile(s) e "
+                "docker-compose.yml (criar_card_iac ou peça ao líder), o dono aprova, e aí dá para implantar.")
+    cmd = f"implantar main em {host_name}"
+    pend = PENDING.get(slug)
+    same = pend and pend["comando"] == cmd and time.time() - pend["em"] < PENDING_TTL
+    if not (same and owner_ok):
+        PENDING[slug] = {"comando": cmd, "host": host_name, "quem": agent_name, "em": time.time()}
+        audit(slug, quem=agent_name, host=host_name, comando=cmd, classe="implantar", pendente="precisa do OK do dono")
+        return (f"PRECISA DO OK DO DONO: vou levar a versão aprovada (main) para {host_name} ({h['endereco']}) em ~/apps/{slug} "
+                f"e rodar docker compose up -d --build. Pergunte ao dono se pode; rode implantar de novo quando ele disser sim.")
+    PENDING.pop(slug, None)
+    if not KEY.exists():
+        raise ValueError("o leona ainda não tem chave SSH (gere na seção Ambiente)")
+    archive = subprocess.run(["git", "-C", str(repo), "archive", "main"], capture_output=True, check=True).stdout
+    env = {k: v for k, v in os.environ.items() if k not in ("SSH_AUTH_SOCK", "SSH_AGENT_PID")}
+    dest = f"apps/{slug}"
+    up = subprocess.run(_ssh_argv(h, f"mkdir -p ~/{dest} && tar -x -C ~/{dest}"), input=archive, capture_output=True, timeout=180, env=env)
+    if up.returncode != 0:
+        out = (up.stdout + up.stderr).decode(errors="replace")[-2000:]
+        audit(slug, quem=agent_name, host=host_name, comando=cmd, classe="implantar", codigo=up.returncode, saida=out)
+        return f"ERRO ao copiar o projeto para {host_name}: {out}"
+    r = run(h, f"cd ~/{dest} && docker compose -f {compose} up -d --build 2>&1 | tail -40 && docker compose -f {compose} ps", timeout=900)
+    audit(slug, quem=agent_name, host=host_name, comando=cmd, classe="implantar", codigo=r["codigo"], saida=r["saida"][:3000])
+    status = "implantado" if r["codigo"] == 0 else "FALHOU"
+    return f"[{host_name}] {status} (saída {r['codigo']}, {r['segundos']}s):\n{r['saida']}"

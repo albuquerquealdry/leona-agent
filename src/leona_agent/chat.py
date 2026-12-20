@@ -83,7 +83,12 @@ def pending_cat(p: dict) -> str | None:
     last = tl[-1]
     if last["quem"] in ("voce", "lider"):
         return None
-    return last["quem"] if last.get("pergunta") or last["texto"].rstrip().endswith("?") else None
+    if last.get("pergunta") or last["texto"].rstrip().endswith("?"):
+        return last["quem"]
+    prev = tl[-2] if len(tl) > 1 else {}
+    if prev.get("quem") == "voce" and prev.get("para") == last["quem"]:   # o dono estava conversando com este gato
+        return last["quem"]
+    return None
 
 
 def route(slug: str, text: str, *, chat=None, background: bool = False) -> dict:
@@ -148,6 +153,13 @@ def situation(p: dict, agent: Agent) -> str:
             f"- {h['nome']}: {h['usuario']}@{h['endereco']}:{h['porta']}" + (f" ({h['papel']})" if h.get("papel") else "")
             + (f"\n  notas do dono: {h['notas']}" if h.get("notas") else "") for h in hs) or
             "(nenhuma ainda: peça ao dono para cadastrar na seção Ambiente do projeto)"))
+        from . import alvos as _alvos
+        ats = _alvos.public(p)
+        lines.append("Alvos de infraestrutura (onde você CRIA máquinas/containers por IaC, com criar_card_iac):\n" + ("\n".join(
+            f"- {a['nome']} ({a['tipo']}): " + ", ".join(f"{k}={v}" for k, v in a.items() if k not in ("nome", "tipo", "segredos_ok", "notas") and v)
+            + (f"\n  notas do dono: {a['notas']}" if a.get("notas") else "")
+            + ("" if all(a["segredos_ok"].values()) else "\n  (falta o segredo do token: o dono precisa completar)") for a in ats)
+            or "(nenhum: peça ao dono para cadastrar, ex: o Proxmox, na seção Ambiente)"))
         recent_ops = ops.history(p["slug"], 6)
         if recent_ops:
             lines.append("Últimos comandos nas máquinas: " + "; ".join(
@@ -196,7 +208,13 @@ def system_for(p: dict, agent: Agent) -> str:
                 "- rodar_comando(maquina, comando): roda um comando shell numa máquina. Use para diagnosticar (status, logs, "
                 "disco, rede, processos) e para manutenção (reiniciar serviço, limpar log, recarregar config). Um comando por "
                 "vez, curto, não interativo (nada de vim/top sem -b/less); prefira comandos com saída enxuta (| tail, | head).\n"
-                "- testar_conexao(maquina): confere se consigo entrar na máquina.\n"
+                "- testar_conexao(maquina): confere se consigo entrar numa máquina SSH.\n"
+                "- testar_alvo(alvo): confere o acesso a um alvo de IaC (ex: o Proxmox) e vê templates e IDs livres.\n"
+                "- implantar(maquina): leva a versão aprovada (main) do projeto para a máquina e roda docker compose up. "
+                "Precisa de docker-compose.yml na main e do OK do dono (pergunte mostrando a máquina; rode de novo quando ele disser sim).\n"
+                "Você NUNCA precisa de senha: o leona entra nas máquinas com a chave SSH dele e nos alvos com o token cadastrado. "
+                "Máquina nova não se pede ao dono: você cria por IaC no alvo cadastrado, seguindo as notas dele. Antes de "
+                "pedir qualquer coisa ao dono, confira o AGORA: talvez ele já tenha cadastrado.\n"
                 "- criar_card_iac(titulo, descricao, criterios): mudança ESTRUTURAL (criar container/VM, instalar pacote, criar "
                 "usuário, mexer em /etc, abrir porta, subir serviço novo) não se faz direto: vira um card de IaC seu. Se o dono "
                 "pediu (ex: \"cria um container\"), crie o card com descrição completa (o que criar, tamanho, IP, template) e "
@@ -263,6 +281,14 @@ def create_iac_card(slug: str, agent: Agent, titulo: str, descricao: str, criter
         projetos.marcar_pronto(p, team)
     projetos.save(p)
     return cid
+
+
+OPS_TOOLS += [
+    {"type": "function", "function": {"name": "testar_alvo", "description": "Confere o acesso a um alvo de IaC (ex: Proxmox).",
+                                      "parameters": {"type": "object", "properties": {"alvo": STR}, "required": ["alvo"]}}},
+    {"type": "function", "function": {"name": "implantar", "description": "Implanta a main do projeto numa máquina (docker compose up). Precisa do OK do dono.",
+                                      "parameters": {"type": "object", "properties": {"maquina": STR}, "required": ["maquina"]}}},
+]
 
 
 OK = re.compile(r"\b(pode|roda|rode|manda|vai|sim|s|ok|autorizo|aprovo|confirmo|bora|segue)\b", re.I)
@@ -352,6 +378,17 @@ def make_call_tool(slug: str, agent: Agent, owner_text: str, log: list):
                     raise ValueError("só o time de operações cria card de infraestrutura")
                 cid = create_iac_card(slug, agent, args["titulo"], args.get("descricao", ""), args.get("criterios") or [])
                 r = f"card {cid} criado para você (infraestrutura). Se o dono pediu para fazer, chame executar com card={cid}."
+            elif name == "testar_alvo":
+                if agent.especialidade not in OPS:
+                    raise ValueError("só o time de operações mexe nos alvos")
+                from . import alvos as _alvos
+                t = _alvos.test(slug, args["alvo"])
+                r = f"conectei: {t.get('versao')}; templates: {', '.join(t.get('templates') or []) or 'nenhum'}; IDs em uso: {t.get('ids_em_uso')}" \
+                    + (f"; AVISO: {t['aviso']}" if t.get("aviso") else "")
+            elif name == "implantar":
+                if agent.especialidade not in OPS:
+                    raise ValueError("só o time de operações implanta")
+                r = ops.deploy(slug, agent.name, args["maquina"], owner_ok=bool(OK.search(owner_text)))
             elif name == "testar_conexao":
                 if agent.especialidade not in OPS:
                     raise ValueError("só o time de operações mexe nas máquinas")
