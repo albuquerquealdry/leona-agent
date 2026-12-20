@@ -98,12 +98,14 @@ def _scrub(text: str, env: dict) -> str:
     return text
 
 
-def _summary(work: Path, slug: str) -> dict:
+def _summary(work: Path, slug: str) -> tuple[dict, list]:
+    """(ações por tipo, resource_changes do plano em JSON)."""
     code, out = _tofu(slug, work, ["show", "-json", "plan.bin"], timeout=120)
-    acts = {"criar": [], "mudar": [], "destruir": [], "recriar": []}
+    acts, changes = {"criar": [], "mudar": [], "destruir": [], "recriar": []}, []
     if code == 0:
         try:
-            for rc in json.loads(out[out.index("{"):]).get("resource_changes", []):
+            changes = json.loads(out[out.index("{"):]).get("resource_changes", [])
+            for rc in changes:
                 a = rc["change"]["actions"]
                 key = ("recriar" if "delete" in a and "create" in a else "criar" if a == ["create"] else
                        "destruir" if a == ["delete"] else "mudar" if a == ["update"] else None)
@@ -111,7 +113,7 @@ def _summary(work: Path, slug: str) -> dict:
                     acts[key].append(rc["address"])
         except (ValueError, KeyError):
             pass
-    return acts
+    return acts, changes
 
 
 def plan(slug: str, repo: Path, ref: str, card: str) -> dict:
@@ -128,7 +130,11 @@ def plan(slug: str, repo: Path, ref: str, card: str) -> dict:
         code, out = _tofu(slug, work, ["plan", "-input=false", "-no-color", "-out=plan.bin", "-detailed-exitcode"])
         if code not in (0, 2):
             return {"ok": False, "texto": "tofu plan falhou:\n" + out[-6000:], "mudancas": {}, "destroi": False}
-        acts = _summary(work, slug)
+        acts, changes = _summary(work, slug)
+        problems = alvos.review_plan(slug, changes)   # ex: template que não existe no Proxmox (o plan não pega, o apply falharia)
+        if problems:
+            return {"ok": False, "texto": "o plano passou no OpenTofu, mas não vai funcionar no alvo:\n- " + "\n- ".join(problems),
+                    "mudancas": acts, "destroi": False}
         _, shown = _tofu(slug, work, ["show", "-no-color", "plan.bin"], timeout=120)
     return {"ok": True, "texto": shown[-20000:] if code == 2 else "Nenhuma mudança: a infraestrutura já está como o código descreve.",
             "mudancas": acts, "destroi": bool(acts["destruir"] or acts["recriar"]), "sem_mudanca": code == 0}

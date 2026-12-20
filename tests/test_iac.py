@@ -201,3 +201,37 @@ def test_redo_of_failed_plan_carries_the_error(ops_project, monkeypatch):
     E.redo(ops_project, "C1", "Cara ajusta isso po")
     fb = E.state(ops_project)["C1"]["feedback"]
     assert fb.startswith("Cara ajusta isso po") and "template not found" in fb
+
+
+def test_proxmox_plan_review_catches_missing_template(ops_project):
+    alvos.save(ops_project, PVE)
+    changes = [{"address": "proxmox_virtual_environment_container.app",
+                "change": {"actions": ["create"], "after": {"operating_system": [{"template_file_id": "local:vztmpl/ubuntu-22.04.tar.zst"}]}}}]
+    probs = alvos.review_plan(ops_project, changes)
+    assert len(probs) == 1 and "não existe" in probs[0] and "download_file" in probs[0]
+    changes[0]["change"]["after"]["operating_system"][0]["template_file_id"] = "local:vztmpl/debian-12.tar.zst"
+    assert alvos.review_plan(ops_project, changes) == []
+
+
+def test_stale_plan_is_replanned_not_applied(ops_project, monkeypatch):
+    alvos.save(ops_project, PVE)
+    calls = []
+    tofu = fake_tofu(calls)
+
+    def stale(slug, work, args, timeout=0):
+        if args[0] == "apply":
+            calls.append("apply")
+            return 1, "Error: Saved plan is stale"
+        return tofu(slug, work, args, timeout)
+    monkeypatch.setattr(iac, "_tofu", stale)
+
+    def run(agent, repo, task, log):
+        (repo / "infra").mkdir(exist_ok=True)
+        (repo / "infra" / "main.tf").write_text("# ct\n")
+        return True, "ok"
+    monkeypatch.setattr(E, "run_card", run)
+    E.start(ops_project, background=False)
+    with pytest.raises(ValueError, match="refiz o plano"):
+        E.approve(ops_project, "C1")
+    st = E.state(ops_project)["C1"]
+    assert st["status"] == "revisar" and st["iac"]["ok"] and "aplicado" not in st["iac"]

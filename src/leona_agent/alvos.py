@@ -43,6 +43,7 @@ class Tipo:
     test: object = None            # fn(alvo, segredos) -> dict
     env: object = None             # fn(alvo, segredos) -> dict de variáveis de ambiente para o tofu
     contexto: object = None        # fn(alvo, info_do_teste) -> texto para o gato
+    revisar: object = None         # fn(alvo, info, resource_changes) -> lista de problemas do plano neste alvo
     extra: dict = field(default_factory=dict)
 
 
@@ -101,6 +102,23 @@ def _pve_context(alvo: dict, info: dict | None) -> str:
     return "\n".join(out)
 
 
+def _pve_review(alvo: dict, info: dict | None, changes: list) -> list[str]:
+    """Arquivos (template/imagem) citados literalmente no plano precisam existir no Proxmox, senão o apply falha."""
+    if info is None:
+        return []
+    have = set(info.get("templates") or [])
+    out = []
+    for rc in changes:
+        after = (rc.get("change") or {}).get("after") or {}
+        for os_ in after.get("operating_system") or []:
+            tpl = os_.get("template_file_id")
+            if isinstance(tpl, str) and tpl and tpl not in have:
+                out.append(f"{rc['address']} usa o template {tpl}, que não existe no Proxmox ({alvo['nome']}). "
+                           f"Templates que existem: {', '.join(sorted(have)) or 'nenhum'}. Baixe no código com "
+                           "proxmox_virtual_environment_download_file (content_type = \"vztmpl\") e use o id dele.")
+    return out
+
+
 PROXMOX = Tipo(
     id="proxmox", nome="Proxmox VE", provider="bpg/proxmox", versao="0.127.0",
     campos=(
@@ -118,7 +136,7 @@ PROXMOX = Tipo(
                    "(ex: VM.Allocate, VM.Config.*, VM.PowerMgmt, VM.Audit, Datastore.AllocateSpace, Datastore.Audit, SDN.Use, "
                    "Sys.Audit) e dê ao usuário no nó/storage que ele pode usar; 3) em API Tokens, crie um token para leona@pve "
                    "(desmarque 'Privilege Separation' ou dê o mesmo papel ao token) e cole o ID e o segredo aqui. Nunca use o root."),
-    test=_pve_test, env=_pve_env, contexto=_pve_context,
+    test=_pve_test, env=_pve_env, contexto=_pve_context, revisar=_pve_review,
 )
 
 TIPOS = {t.id: t for t in (PROXMOX,)}
@@ -259,4 +277,22 @@ def providers_for(slug: str) -> dict[str, tuple[str, str]]:
     for a in alvos(projetos.load(slug)):
         t = TIPOS[a["tipo"]]
         out[t.id] = (t.provider, t.versao)
+    return out
+
+
+def review_plan(slug: str, changes: list) -> list[str]:
+    p = projetos.load(slug)
+    out = []
+    for a in alvos(p):
+        t = TIPOS[a["tipo"]]
+        if not t.revisar:
+            continue
+        info = INFO.get(f"{slug}/{a['nome']}")
+        if info is None:
+            try:
+                info = t.test(a, secrets_of(slug, a["nome"]))
+                INFO[f"{slug}/{a['nome']}"] = info
+            except Exception:  # noqa: BLE001
+                info = None
+        out += t.revisar(a, info, changes)
     return out
