@@ -334,3 +334,14 @@ def test_replan_reuses_the_branch_without_rerunning_the_cat(ops_project, monkeyp
     n = len(runs)
     v = E.replan(ops_project, "C1")
     assert len(runs) == n and v["cards"]["C1"]["iac"]["ok"] and v["cards"]["C1"]["iac"]["mudancas"]["criar"] == ["a", "b"]
+
+
+def test_proxmox_review_flags_privileged_container_with_features(ops_project):
+    alvos.save(ops_project, PVE)
+    ch = [{"address": "proxmox_virtual_environment_container.grafana", "type": "proxmox_virtual_environment_container",
+           "change": {"actions": ["create"], "after": {"features": [{"nesting": True, "keyctl": True}],
+                      "operating_system": [{"template_file_id": "local:vztmpl/debian-12.tar.zst"}]}}}]
+    probs = alvos.review_plan(ops_project, ch)
+    assert len(probs) == 1 and "unprivileged = true" in probs[0]
+    ch[0]["change"]["after"]["unprivileged"] = True
+    assert alvos.review_plan(ops_project, ch) == []

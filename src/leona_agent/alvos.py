@@ -102,7 +102,11 @@ def _pve_context(alvo: dict, info: dict | None) -> str:
                "  'import' (ex: local) e file_name terminando em .qcow2 (a imagem cloud do Ubuntu é qcow2).\n"
                "- no disk da VM use import_from = <id do download_file> (NÃO use file_id: ele exige SSH no nó e a VM nasce sem disco).\n"
                "- agent { enabled = false } a menos que o qemu-guest-agent seja instalado; sem ele o provider fica esperando.\n"
-               "- IP fixo por initialization.ip_config (o remote-exec conecta nesse IP).")
+               "- IP fixo por initialization.ip_config (o remote-exec conecta nesse IP).\n"
+               "Receita de CONTAINER (LXC):\n"
+               "- sempre unprivileged = true (o padrão do provider é privilegiado, e o Proxmox só deixa o root LOGADO criar\n"
+               "  container privilegiado com features: com token de API dá 403).\n"
+               "- Docker dentro do container: unprivileged = true + features { nesting = true, keyctl = true }.")
     if alvo.get("notas"):
         out.append(f"Notas do dono: {alvo['notas']}")
     return "\n".join(out)
@@ -122,6 +126,11 @@ def _pve_review(alvo: dict, info: dict | None, changes: list) -> list[str]:
                 out.append(f"{rc['address']} usa o template {tpl}, que não existe no Proxmox ({alvo['nome']}). "
                            f"Templates que existem: {', '.join(sorted(have)) or 'nenhum'}. Baixe no código com "
                            "proxmox_virtual_environment_download_file (content_type = \"vztmpl\") e use o id dele.")
+        if rc.get("type") == "proxmox_virtual_environment_container" and not after.get("unprivileged"):
+            feats = [k for f in after.get("features") or [] for k, v in f.items() if v is True]
+            if feats:
+                out.append(f"{rc['address']} é um container PRIVILEGIADO (falta unprivileged = true) com features ({', '.join(feats)}): "
+                           "o Proxmox só deixa o root logado criar isso, com token dá 403. Use unprivileged = true.")
         for d in after.get("disk") or []:
             fid = d.get("file_id")
             if isinstance(fid, str) and (":iso/" in fid or ":import/" in fid):
