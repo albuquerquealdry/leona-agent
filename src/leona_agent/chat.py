@@ -358,7 +358,7 @@ def make_call_tool(slug: str, agent: Agent, owner_text: str, log: list):
                 if not APPROVE.search(owner_text):
                     r = "ERRO: o dono não pediu para aprovar nesta mensagem. Pergunte se ele quer aprovar."
                 else:
-                    execucao.approve(slug, args["card"])
+                    execucao.approve(slug, args["card"], background=True)
                     app = apps.status(slug)
                     if app and app.get("card") == args["card"]:
                         apps.stop(slug)
@@ -505,3 +505,27 @@ def apply_failed(slug: str, card: dict, output: str) -> None:
     post(slug, card["responsavel"], f"O apply do {card['id']} falhou e nada foi juntado ao projeto: {why}\n"
          "Pode ter ficado recurso pela metade no alvo (o próximo plano mostra o que ele vai recriar). "
          "Quer que eu refaça com isso em mente?", card=card["id"], pergunta="tentar")
+
+
+def _card(slug: str, card_id: str) -> dict:
+    return next(c for c in projetos.load(slug)["cards"] if c["id"] == card_id)
+
+
+def apply_started(slug: str, card: dict) -> None:
+    post(slug, card["responsavel"], f"Aprovado! Estou aplicando o plano do {card['id']} na infraestrutura. Te aviso quando terminar.",
+         card=card["id"])
+
+
+def apply_done(slug: str, card_id: str) -> None:
+    from . import ops
+    card = _card(slug, card_id)
+    hosts = [h["nome"] for h in ops.hosts(projetos.load(slug)) if h.get("papel") == f"criada pelo {card_id}"]
+    extra = f" Máquinas novas no inventário: {', '.join(hosts)}." if hosts else ""
+    post(slug, card["responsavel"], f"Pronto: apliquei o {card_id} e juntei o código ao projeto.{extra}", card=card_id)
+
+
+def apply_problem(slug: str, card_id: str, erro: str) -> None:
+    card = _card(slug, card_id)
+    if "apply falhou" in erro:      # apply_failed já contou no chat com o motivo
+        return
+    post(slug, card["responsavel"], f"Não apliquei o {card_id}: {_clean(erro, 400)}", card=card_id)

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import type { Agente, Card, ExecCard, Plano, Projeto } from "@/lib/types";
+import type { Agente, Aprovacao, Card, ExecCard, Plano, Projeto } from "@/lib/types";
 import { EXEC } from "@/lib/labels";
 import { AgentCat } from "./AgentCat";
 import { Computer } from "./Computer";
@@ -85,12 +85,13 @@ export function CardDrawer({ p, c, cat, onClose, onChange }: { p: Projeto; c: Ca
             {diff && <Diff text={diff} />}
             {log && <pre className="log">{log}</pre>}
             {ex.iac && <PlanBox pl={ex.iac} />}
+            <Decisions items={(p.aprovacoes ?? []).filter((a) => (a.tipo === "card" || a.tipo === "apply") && a.chave === c.id)} />
             {ex.status === "revisar" && (
               <div className="actions decide">
                 {ex.iac?.aplicado === false
                   ? <button className="btn" disabled={busy || !!p.execucao.rodando} onClick={() => act(`cards/${c.id}/ajustar`, { feedback: "O apply falhou (o erro vai junto). Corrija o código para o apply passar." })}>Refazer com esse erro</button>
-                  : <button className="btn" disabled={busy || (!!ex.iac && !ex.iac.ok)} onClick={() => act(`cards/${c.id}/aprovar`)}>
-                      {ex.iac && !ex.iac.sem_mudanca ? (busy ? "Aplicando na infraestrutura…" : "Aprovar e aplicar na infraestrutura") : "Aprovar e juntar ao projeto"}</button>}
+                  : <button className="btn" disabled={busy || (!!ex.iac && !ex.iac.ok) || p.execucao.rodando === c.id} onClick={() => act(`cards/${c.id}/aprovar`)}>
+                      {p.execucao.rodando === c.id ? "Aplicando na infraestrutura…" : ex.iac && !ex.iac.sem_mudanca ? "Aprovar e aplicar na infraestrutura" : "Aprovar e juntar ao projeto"}</button>}
                 <button className="btn ghost" disabled={busy} onClick={() => setShowFb(!showFb)}>Pedir ajuste</button>
                 <button className="btn ghost" disabled={busy} onClick={() => act(`cards/${c.id}/fila`)}>Descartar</button>
               </div>
@@ -160,6 +161,25 @@ function PlanBox({ pl }: { pl: Plano }) {
       {pl.saida_apply && pl.aplicado === false && <pre className="log err" style={{ maxHeight: 200 }}>{pl.saida_apply}</pre>}
       <div><button className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? "Esconder o plano" : pl.ok ? "Ver o plano completo" : "Ver o erro"}</button></div>
       {open && <pre className="log" style={{ maxHeight: 360 }}>{pl.texto}</pre>}
+    </div>
+  );
+}
+
+const TIPO_APROV: Record<string, string> = { card: "juntar ao projeto", apply: "aplicar na infraestrutura", comando: "comando perigoso", deploy: "implantar" };
+
+/** Histórico de decisões do dono sobre este card (registro em aprovacoes). */
+function Decisions({ items }: { items: Aprovacao[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <span className="lbl">Decisões</span>
+      {items.map((a) => (
+        <div key={a.id} style={{ fontSize: ".82rem" }} className="muted">
+          {a.status === "recusado" ? "Recusado" : "Aprovado"} ({TIPO_APROV[a.tipo] ?? a.tipo}) por {a.decidido_por || "dono"}
+          {a.decidido ? ` em ${a.decidido.slice(0, 16).replace("T", " ")}` : ""}
+          {a.status === "consumido" ? " · executado" : a.status === "aprovado" ? " · na fila" : ""}
+        </div>
+      ))}
     </div>
   );
 }

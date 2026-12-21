@@ -27,7 +27,7 @@ from .agents import load_agent
 
 PASSOS = {"executar": "o gato está trabalhando no OpenHands", "commitar": "guardando o que ele fez (git)",
           "planejar": "rodando o plano da infraestrutura", "corrigir": "o gato está corrigindo o plano",
-          "finalizar": "fechando o card"}
+          "finalizar": "fechando o card", "aplicar": "aplicando na infraestrutura", "juntar": "juntando o código na main"}
 
 
 def db_url(dbname: str = "leona") -> str:
@@ -46,6 +46,7 @@ create table if not exists runs (
   passo text not null default '', worker text not null default '', erro text not null default '',
   criado timestamptz not null default now(), atualizado timestamptz not null default now());
 create unique index if not exists runs_um_ativo_por_projeto on runs (slug) where status in ('pendente', 'rodando');
+alter table runs add column if not exists tipo text not null default 'card';   -- card | aplicar
 """
 
 
@@ -75,11 +76,11 @@ def _db():
         yield c
 
 
-def enqueue(slug: str, card: str, tentativa: int) -> None:
+def enqueue(slug: str, card: str, tentativa: int, tipo: str = "card") -> None:
     import psycopg
     try:
         with _db() as c:
-            c.execute("insert into runs (slug, card, tentativa) values (%s, %s, %s)", (slug, card, tentativa))
+            c.execute("insert into runs (slug, card, tentativa, tipo) values (%s, %s, %s, %s)", (slug, card, tentativa, tipo))
     except psycopg.errors.UniqueViolation:
         raise ValueError("já tem um card rodando ou na fila neste projeto") from None
 
@@ -87,10 +88,13 @@ def enqueue(slug: str, card: str, tentativa: int) -> None:
 def active(slug: str) -> dict | None:
     try:
         with _db() as c:
-            r = c.execute("select card, status, passo from runs where slug=%s and status in ('pendente','rodando')", (slug,)).fetchone()
+            r = c.execute("select card, status, passo, tipo from runs where slug=%s and status in ('pendente','rodando')", (slug,)).fetchone()
     except Exception:  # noqa: BLE001 - banco fora do ar não derruba a tela
         return None
-    return {"card": r[0], "status": r[1], "passo": r[2], "descricao": PASSOS.get(r[2], "na fila do worker")} if r else None
+    if not r:
+        return None
+    desc = PASSOS.get(r[2]) or ("aprovado; na fila para aplicar" if r[3] == "aplicar" else "na fila do worker")
+    return {"card": r[0], "status": r[1], "passo": r[2], "tipo": r[3], "descricao": desc}
 
 
 def any_active() -> bool:
@@ -234,6 +238,46 @@ def build():
     return g
 
 
+class ApplyState(TypedDict, total=False):
+    slug: str
+    card: str
+    run_id: int
+    erro: str
+
+
+def aplicar(s: ApplyState) -> ApplyState:
+    _passo(s, "aplicar")
+    try:
+        E.apply_phase(s["slug"], s["card"])          # se morrer aqui, ao retomar o apply roda de novo: plano velho é recusado
+    except ValueError as e:
+        return {"erro": str(e)}
+    return {"erro": ""}
+
+
+def juntar(s: ApplyState) -> ApplyState:
+    _passo(s, "juntar")
+    from . import aprovacoes
+    if s.get("erro"):
+        E._notify("apply_problem", s["slug"], s["card"], s["erro"])
+        return {}
+    E.merge_phase(s["slug"], s["card"])
+    item = aprovacoes.ultimo(s["slug"], "apply", s["card"], "aprovado")
+    if item:
+        aprovacoes.consumir(item)
+    E._notify("apply_done", s["slug"], s["card"])
+    return {}
+
+
+def build_apply():
+    g = StateGraph(ApplyState)
+    g.add_node("aplicar", aplicar)
+    g.add_node("juntar", juntar)
+    g.add_edge(START, "aplicar")
+    g.add_edge("aplicar", "juntar")
+    g.add_edge("juntar", END)
+    return g
+
+
 def run_inline(slug: str, card: str, tentativa: int) -> None:
     """Roda o grafo no próprio processo, sem banco (testes e modo sem worker)."""
     from langgraph.checkpoint.memory import InMemorySaver
@@ -262,11 +306,16 @@ def _invoke(graph, entrada, slug: str, card: str, tentativa: int) -> None:
 
 # ---------- o worker ----------
 
-def _run_one(graph, run: tuple, resume: bool) -> None:
-    run_id, slug, card, tentativa = run
-    entrada = None if resume else {"slug": slug, "card": card, "tentativa": tentativa, "correcoes": 0, "run_id": run_id}
+def _run_one(graphs: dict, run: tuple, resume: bool) -> None:
+    run_id, slug, card, tentativa, tipo = run
     try:
-        _invoke(graph, entrada, slug, card, tentativa)
+        if tipo == "aplicar":
+            entrada = None if resume else {"slug": slug, "card": card, "run_id": run_id}
+            cfg = {"configurable": {"thread_id": f"{slug}:{card}:{tentativa}:aplicar:{run_id}"}}
+            graphs["aplicar"].invoke(entrada, cfg, durability="sync")
+        else:
+            entrada = None if resume else {"slug": slug, "card": card, "tentativa": tentativa, "correcoes": 0, "run_id": run_id}
+            _invoke(graphs["card"], entrada, slug, card, tentativa)
         _set_run(run_id, status="fim")
     except Exception as e:  # noqa: BLE001
         _set_run(run_id, status="erro", erro=f"{type(e).__name__}: {e}"[:2000])
@@ -277,26 +326,28 @@ def worker(poll: float = 2.0) -> None:
     from . import openhands
     me = f"{socket.gethostname()}:{os.getpid()}"
     ensure_db()
+    from . import aprovacoes
+    aprovacoes.ensure()
     if os.environ.get("LEONA_FAKE_OPENHANDS"):   # só para testar o worker sem gastar modelo
         E.run_card = _fake_openhands
     with PostgresSaver.from_conn_string(db_url()) as cp:
         cp.setup()
-        graph = build().compile(checkpointer=cp)
+        graphs = {"card": build().compile(checkpointer=cp), "aplicar": build_apply().compile(checkpointer=cp)}
         killed = openhands.cleanup_orphans()        # containers do worker que morreu: a tentativa recomeça
         with _db() as c:
-            pend = c.execute("select id, slug, card, tentativa from runs where status='rodando' order by id").fetchall()
+            pend = c.execute("select id, slug, card, tentativa, tipo from runs where status='rodando' order by id").fetchall()
         print(f"worker {me} no ar; containers órfãos derrubados: {killed}; retomando: {[f'{r[1]}/{r[2]}' for r in pend] or 'nada'}", flush=True)
         for r in pend:
             _set_run(r[0], worker=me)
-            _run_one(graph, r, resume=True)
+            _run_one(graphs, r, resume=True)
         while True:
             with _db() as c:
                 r = c.execute("update runs set status='rodando', worker=%s, atualizado=now() where id = ("
                               "select id from runs where status='pendente' order by id limit 1 for update skip locked) "
-                              "returning id, slug, card, tentativa", (me,)).fetchone()
+                              "returning id, slug, card, tentativa, tipo", (me,)).fetchone()
             if r:
-                print(f"pegou {r[1]}/{r[2]} (tentativa {r[3]})", flush=True)
-                _run_one(graph, r, resume=False)
+                print(f"pegou {r[1]}/{r[2]} ({r[4]}, tentativa {r[3]})", flush=True)
+                _run_one(graphs, r, resume=False)
                 print(f"terminou {r[1]}/{r[2]}", flush=True)
             else:
                 time.sleep(poll)

@@ -240,7 +240,6 @@ def history(slug: str, n: int = 100) -> list[dict]:
     return [json.loads(x) for x in path.read_text().splitlines()[-n:]]
 
 
-PENDING: dict[str, dict] = {}     # slug -> comando perigoso esperando o OK do dono
 
 
 def test_host(slug: str, name: str) -> dict:
@@ -258,16 +257,21 @@ def execute(slug: str, agent_name: str, host_name: str, cmd: str, owner_ok: bool
         audit(slug, quem=agent_name, host=host_name, comando=cmd, classe=klass, recusado=why)
         return (f"RECUSADO: isso é mudança estrutural ({why}). Estrutural vai por IaC: use criar_card_iac (se o dono pediu "
                 "essa mudança) em vez de rodar direto.")
-    if klass == "perigoso":
-        pend = PENDING.get(slug)
-        same = pend and pend["comando"] == cmd and pend["host"] == host_name and time.time() - pend["em"] < PENDING_TTL
-        if not (same and owner_ok):
-            PENDING[slug] = {"comando": cmd, "host": host_name, "quem": agent_name, "em": time.time()}
+    ok_item = None
+    if klass == "perigoso":   # o pedido e a decisão ficam registrados (aprovacoes), não na memória do processo
+        from . import aprovacoes
+        chave = f"{host_name}::{cmd}"
+        pend = aprovacoes.pendente(slug, "comando", chave, ttl=PENDING_TTL)
+        if not (pend and owner_ok):
+            aprovacoes.pedir(slug, "comando", chave, {"maquina": host_name, "comando": cmd, "motivo": why}, quem=agent_name)
             audit(slug, quem=agent_name, host=host_name, comando=cmd, classe=klass, pendente=why)
             return (f"PRECISA DO OK DO DONO: esse comando é perigoso ({why}). Pergunte ao dono, mostrando o comando exato "
                     f"e a máquina ({host_name}), se pode rodar. Só rode de novo depois que ele disser que sim.")
-        PENDING.pop(slug, None)
+        ok_item = aprovacoes.decidir(slug, "comando", chave, True, quem="dono", motivo="OK no chat")
     r = run(h, cmd)
+    if ok_item:
+        from . import aprovacoes
+        aprovacoes.consumir(ok_item)
     audit(slug, quem=agent_name, host=host_name, comando=cmd, classe=klass, codigo=r["codigo"], saida=r["saida"][:3000])
     return f"[{host_name}] $ {cmd}\n(saída {r['codigo']}, {r['segundos']}s)\n{r['saida'] or '(sem saída)'}"
 
@@ -293,15 +297,16 @@ def deploy(slug: str, agent_name: str, host_name: str, owner_ok: bool) -> str:
     if not compose:
         return ("ERRO: não há docker-compose.yml na main do projeto. Primeiro um card seu escreve Dockerfile(s) e "
                 "docker-compose.yml (criar_card_iac ou peça ao líder), o dono aprova, e aí dá para implantar.")
+    from . import aprovacoes
     cmd = f"implantar main em {host_name}"
-    pend = PENDING.get(slug)
-    same = pend and pend["comando"] == cmd and time.time() - pend["em"] < PENDING_TTL
-    if not (same and owner_ok):
-        PENDING[slug] = {"comando": cmd, "host": host_name, "quem": agent_name, "em": time.time()}
+    pend = aprovacoes.pendente(slug, "deploy", host_name, ttl=PENDING_TTL)
+    if not (pend and owner_ok):
+        aprovacoes.pedir(slug, "deploy", host_name, {"maquina": host_name, "endereco": h["endereco"]}, quem=agent_name)
         audit(slug, quem=agent_name, host=host_name, comando=cmd, classe="implantar", pendente="precisa do OK do dono")
         return (f"PRECISA DO OK DO DONO: vou levar a versão aprovada (main) para {host_name} ({h['endereco']}) em ~/apps/{slug} "
                 f"e rodar docker compose up -d --build. Pergunte ao dono se pode; rode implantar de novo quando ele disser sim.")
-    PENDING.pop(slug, None)
+    ok_item = aprovacoes.decidir(slug, "deploy", host_name, True, quem="dono", motivo="OK no chat")
+    aprovacoes.consumir(ok_item)
     if not KEY.exists():
         raise ValueError("o leona ainda não tem chave SSH (gere na seção Ambiente)")
     archive = subprocess.run(["git", "-C", str(repo), "archive", "main"], capture_output=True, check=True).stdout

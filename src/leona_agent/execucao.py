@@ -390,49 +390,79 @@ def _card_in(slug: str, card_id: str, *allowed: str) -> tuple[dict, dict]:
     return p, card
 
 
-def approve(slug: str, card_id: str) -> dict:
+def approve(slug: str, card_id: str, *, background: bool = False) -> dict:
+    """O dono aprovou o card. A decisão vira registro (aprovacoes). Card de infraestrutura com mudança: o apply roda no
+    worker (run 'aplicar', grafo aplicar -> juntar com checkpoint); com background=False (testes) roda aqui mesmo."""
+    from . import aprovacoes
     card_id = card_id_of(card_id)
     p, card = _card_in(slug, card_id, "revisar")
+    if _active_card(slug) == card_id:
+        raise ValueError(f"o {card_id} já está sendo aplicado; espere terminar")
     _stop_app_of(slug, card_id)
+    _clean_main(repo_of(p))
+    s = state(slug).get(card_id, {})
+    pl = s.get("iac")
+    needs_apply = bool(pl and not pl.get("sem_mudanca"))
+    if pl and not pl.get("ok"):
+        raise ValueError("o plano da infraestrutura falhou; peça um ajuste em vez de aprovar")
+    if pl and pl.get("aplicado") is False:
+        raise ValueError("o apply deste código já falhou e falharia de novo do mesmo jeito; peça para refazer com o erro")
+    item = aprovacoes.decidir(slug, "apply" if needs_apply else "card", card_id, True, quem="dono",
+                              pedido={"titulo": card["titulo"], "tentativa": s.get("tentativa"), "mudancas": (pl or {}).get("mudancas")})
+    if needs_apply and background:
+        from . import runtime
+        runtime.enqueue(slug, card_id, int(s.get("tentativa") or 1), tipo="aplicar")
+        _notify("apply_started", slug, card)
+        return view(projetos.load(slug))
+    if needs_apply:
+        apply_phase(slug, card_id)
+    merge_phase(slug, card_id)
+    aprovacoes.consumir(item)
+    return view(projetos.load(slug))
+
+
+def apply_phase(slug: str, card_id: str) -> None:
+    """Aplica o plano revisado e registra as máquinas criadas. Levanta ValueError se não deu (nada é juntado)."""
+    from . import iac, ops
+    p = projetos.load(slug)
+    card = next(c for c in p["cards"] if c["id"] == card_id)
+    repo = repo_of(p)
+    pl = state(slug).get(card_id, {}).get("iac") or {}
+    res = iac.apply(slug, card_id)
+    falhas = list(pl.get("falhas_apply") or [])
+    if not res["ok"] and "plan is stale" in res["texto"]:   # o state mudou desde o plano: refaz e pede de novo
+        fresh = iac.plan(slug, repo, f"card/{card_id}", card_id)
+        fresh["falhas_apply"] = falhas                      # nunca perde o erro de um apply anterior
+        if falhas:
+            fresh["saida_apply"], fresh["aplicado"] = falhas[-1], False
+        _set(slug, card_id, iac=fresh)
+        raise ValueError("a infraestrutura mudou desde o plano, então refiz o plano. Confira o plano novo no card "
+                         "e aprove de novo (nada foi aplicado)." if fresh["ok"] else
+                         "a infraestrutura mudou desde o plano e o plano novo falhou; veja no card e peça um ajuste")
+    if not res["ok"]:
+        falhas.append(res["texto"][-6000:])
+    _set(slug, card_id, iac={**pl, "aplicado": res["ok"], "saida_apply": res["texto"][-6000:], "falhas_apply": falhas[-5:]})
+    if not res["ok"]:
+        _notify("apply_failed", slug, card, res["texto"])
+        raise ValueError("o apply falhou e nada foi juntado; veja a saída no card:\n" + res["texto"][-1500:])
+    for h in res["hosts"]:
+        try:
+            ops.save_host(slug, {"nome": h.get("nome"), "endereco": h.get("endereco"), "usuario": h.get("usuario", "root"),
+                                 "porta": h.get("porta", 22), "papel": f"criada pelo {card_id}"})
+        except (ValueError, TypeError):
+            pass
+    iac.drop(slug, card_id)
+
+
+def merge_phase(slug: str, card_id: str) -> None:
+    p = projetos.load(slug)
+    card = next(c for c in p["cards"] if c["id"] == card_id)
     repo = repo_of(p)
     _clean_main(repo)
-    pl = state(slug).get(card_id, {}).get("iac")
-    if pl:   # card de infraestrutura: aprovar = aplicar o plano revisado; só junta o código se o apply der certo
-        from . import iac, ops
-        if not pl.get("ok"):
-            raise ValueError("o plano da infraestrutura falhou; peça um ajuste em vez de aprovar")
-        if pl.get("aplicado") is False:
-            raise ValueError("o apply deste código já falhou e falharia de novo do mesmo jeito; peça para refazer com o erro")
-        if not pl.get("sem_mudanca"):
-            res = iac.apply(slug, card_id)
-            falhas = list(pl.get("falhas_apply") or [])
-            if not res["ok"] and "plan is stale" in res["texto"]:   # o state mudou desde o plano: refaz e pede de novo
-                fresh = iac.plan(slug, repo, f"card/{card_id}", card_id)
-                fresh["falhas_apply"] = falhas                      # nunca perde o erro de um apply anterior
-                if falhas:
-                    fresh["saida_apply"], fresh["aplicado"] = falhas[-1], False
-                _set(slug, card_id, iac=fresh)
-                raise ValueError("a infraestrutura mudou desde o plano, então refiz o plano. Confira o plano novo no card "
-                                 "e aprove de novo (nada foi aplicado)." if fresh["ok"] else
-                                 "a infraestrutura mudou desde o plano e o plano novo falhou; veja no card e peça um ajuste")
-            if not res["ok"]:
-                falhas.append(res["texto"][-6000:])
-            _set(slug, card_id, iac={**pl, "aplicado": res["ok"], "saida_apply": res["texto"][-6000:], "falhas_apply": falhas[-5:]})
-            if not res["ok"]:
-                _notify("apply_failed", slug, card, res["texto"])
-                raise ValueError("o apply falhou e nada foi juntado; veja a saída no card:\n" + res["texto"][-1500:])
-            for h in res["hosts"]:
-                try:
-                    ops.save_host(slug, {"nome": h.get("nome"), "endereco": h.get("endereco"), "usuario": h.get("usuario", "root"),
-                                         "porta": h.get("porta", 22), "papel": f"criada pelo {card_id}"})
-                except (ValueError, TypeError):
-                    pass
-        iac.drop(slug, card_id)
     _git(repo, "merge", "-q", "--no-ff", f"card/{card_id}", "-m", f"{card_id}: {card['titulo']} (aprovado pelo dono)")
     sha = _git(repo, "rev-parse", "HEAD")
     _git(repo, "branch", "-d", f"card/{card_id}")
     _set(slug, card_id, status="feito", commit=sha, feedback="")
-    return view(projetos.load(slug))
 
 
 def redo(slug: str, card_id: str, feedback: str) -> dict:

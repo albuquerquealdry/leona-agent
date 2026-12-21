@@ -275,3 +275,25 @@ def test_apply_errors_are_kept_and_told_in_chat(ops_project, monkeypatch):
         E.approve(ops_project, "C1")
     st = E.state(ops_project)["C1"]["iac"]
     assert "vmid 101" in st["saida_apply"] and st["aplicado"] is False
+
+
+def test_approvals_are_recorded_and_apply_goes_to_the_worker(ops_project, monkeypatch):
+    from leona_agent import aprovacoes, runtime
+    alvos.save(ops_project, PVE)
+    monkeypatch.setattr(iac, "_tofu", fake_tofu([]))
+
+    def run(agent, repo, task, log):
+        (repo / "infra").mkdir(exist_ok=True)
+        (repo / "infra" / "main.tf").write_text("# vm\n")
+        return True, "ok"
+    monkeypatch.setattr(E, "run_card", run)
+    E.start(ops_project, background=False)
+    queued = []
+    monkeypatch.setattr(runtime, "enqueue", lambda slug, card, n, tipo="card": queued.append((slug, card, tipo)))
+    E.approve(ops_project, "C1", background=True)                 # painel: só registra e enfileira
+    assert queued == [(ops_project, "C1", "aplicar")] and E.state(ops_project)["C1"]["status"] == "revisar"
+    h = aprovacoes.historico(ops_project)
+    assert h[0]["tipo"] == "apply" and h[0]["status"] == "aprovado" and h[0]["decidido_por"] == "dono"
+    runtime.build_apply().compile().invoke({"slug": ops_project, "card": "C1"})   # o que o worker faz
+    assert E.state(ops_project)["C1"]["status"] == "feito"
+    assert aprovacoes.historico(ops_project)[0]["status"] == "consumido"

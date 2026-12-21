@@ -1,7 +1,7 @@
 """Todo teste roda com gatos, projetos e chaves numa pasta temporária (nunca mexe nos dados reais)."""
 import pytest
 
-from leona_agent import agents, alvos, apps, chat, execucao, iac, keys, openhands, ops, projetos, skills
+from leona_agent import agents, alvos, aprovacoes, apps, chat, execucao, iac, keys, openhands, ops, projetos, skills
 
 
 @pytest.fixture(autouse=True)
@@ -20,7 +20,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(ops, "OPS_DIR", tmp_path / "ops")
     monkeypatch.setattr(ops, "KEY", tmp_path / "ops" / "leona_ops_ed25519")
     monkeypatch.setattr(ops, "KNOWN", tmp_path / "ops" / "known_hosts")
-    monkeypatch.setattr(ops, "PENDING", {})
+    aprovacoes.use_memory()
     monkeypatch.setattr(skills, "SKILLS_DIR", tmp_path / "skills")
     monkeypatch.setattr(alvos, "VAULT", tmp_path / "ops" / "cofre.json")
     monkeypatch.setattr(alvos, "INFO", {})

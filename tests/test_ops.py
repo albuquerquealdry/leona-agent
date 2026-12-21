@@ -76,6 +76,9 @@ def test_execute_policy(proj, monkeypatch):
     assert ran == ["systemctl status nginx", "sudo reboot"]
     with pytest.raises(ValueError, match="não conheço"):
         ops.execute(proj, "novelo", "vm-db", "uptime", owner_ok=False)
+    from leona_agent import aprovacoes
+    rec = [a for a in aprovacoes.historico(proj) if a["tipo"] == "comando"]
+    assert rec[0]["status"] == "pendente" and rec[1]["status"] == "consumido" and rec[1]["decidido_por"] == "dono"
     hist = ops.history(proj)
     assert [e["classe"] for e in hist] == ["ler", "estrutural", "perigoso", "perigoso", "perigoso", "perigoso"]
     assert hist[1].get("recusado")

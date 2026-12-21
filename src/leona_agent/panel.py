@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
 
-from . import agents, alvos, apps, catalogo, chat, execucao, keys, ops, planner, projetos, provedores, skills
+from . import agents, alvos, aprovacoes, apps, catalogo, chat, execucao, keys, ops, planner, projetos, provedores, skills
 from .config import GATEWAY_KEY, GATEWAY_URL, ROOT
 
 WEB = ROOT / "web" / "out"   # gerado por `npm run build` em web/ (Next.js, export estático)
@@ -60,7 +60,8 @@ def project_view(p: dict) -> dict:
     except Exception:  # noqa: BLE001 - docker fora do ar não pode derrubar a tela
         app = None
     return {**p, "problemas": projetos.problemas(p, team), "ordem": projetos.ordem(p), "execucao": execucao.view(p),
-            "chat": chat.timeline(p), "app": app, "pensando": chat.THINKING.get(p["slug"]), "alvos": alvos.public(p)}
+            "chat": chat.timeline(p), "app": app, "pensando": chat.THINKING.get(p["slug"]), "alvos": alvos.public(p),
+            "aprovacoes": aprovacoes.historico(p["slug"], 30)}
 
 
 def make_handler(port: int):
@@ -244,7 +245,7 @@ def make_handler(port: int):
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/cards/(C\d+)/(aprovar|ajustar|fila)", route):
                 def act():
                     if m[3] == "aprovar":
-                        return execucao.approve(m[1], m[2])
+                        return execucao.approve(m[1], m[2], background=True)
                     if m[3] == "ajustar":
                         return execucao.redo(m[1], m[2], str(body.get("feedback", "")))
                     return execucao.back_to_queue(m[1], m[2])
