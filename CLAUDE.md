@@ -40,6 +40,7 @@ PT-BR, casual. O dono quer entender cada passo: explicar o conceito antes de exe
 - `web/`: Next.js (export estático). Telas: Projetos (`/`), Gatos (`/gatos/`), Projeto (`/projeto/?p=slug`: chat com o líder à esquerda, o projeto se montando à direita, barra "deixar pronto"). Identidade visual: monocromático estilo Notion + gatos em linha (`web/src/components/Cat.tsx`; as opções de aparência em `agents.py` precisam existir lá, há teste). `scripts/build-web.sh` gera `web/out`.
 - `tests/` sem chamar modelo (`uv run pytest`); `conftest.py` isola gatos, projetos e chaves numa pasta temporária.
 - `ai-get-knowledge/` plataforma IDP + Lab 1 (tem `CLAUDE.md` próprio).
+- `BACKLOG.md`: ideias combinadas com o dono para depois (ex: avaliação contínua dos gatos com promptfoo + painel de métricas).
 
 ## Rodando
 
