@@ -110,3 +110,20 @@ def export_for(agent, dest: Path) -> int:
         (dest / s["id"]).mkdir()
         (dest / s["id"] / "SKILL.md").write_text(f"---\n{front}---\n\n# {s['titulo']}\n\n{s['corpo']}\n")
     return len(items)
+
+
+def set_cats(sid: str, gatos: list) -> dict:
+    """Define quais gatos têm esta skill (tela Skills). Mexe só no campo `skills` de cada gato."""
+    from .agents import list_agents, save_agent, validate, to_dict
+    load(sid)
+    want = {str(g) for g in gatos or []}
+    names = {a.name for a in list_agents()}
+    unknown = want - names
+    if unknown:
+        raise ValueError(f"gato que não existe: {', '.join(sorted(unknown))}")
+    for a in list_agents():
+        has = sid in a.skills
+        if (a.name in want) != has:
+            new = [*a.skills, sid] if a.name in want else [x for x in a.skills if x != sid]
+            save_agent(validate({**to_dict(a), "skills": new}))
+    return {**load(sid), "gatos": users(sid)}

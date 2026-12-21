@@ -58,8 +58,8 @@ def argv(repo: Path, name: str, agent: Agent, env: dict, task: str, skills_dir: 
     if git.is_file():   # worktree: o .git aponta para o repo principal pelo caminho do host; monta no mesmo caminho
         common = Path(git.read_text().split("gitdir:", 1)[1].strip()).parent.parent
         out += ["-v", f"{common}:{common}"]
-    if skills_dir:   # skills do dono no lugar onde o OpenHands procura as skills do usuário (só leitura)
-        out += ["-v", f"{Path(skills_dir).resolve()}:/home/agente/.openhands/skills:ro"]
+    if skills_dir:   # ~/.openhands inteiro preparado pelo leona (com escrita: o OpenHands grava as conversas ali), skills dentro
+        out += ["-v", f"{Path(skills_dir).parent.resolve()}:/home/agente/.openhands"]
     for k in env:
         out += ["-e", k]
     return out + [IMAGE, "openhands", "--headless", "--json", "--override-with-envs", "--exit-without-confirmation", "-t", task]
@@ -68,17 +68,18 @@ def argv(repo: Path, name: str, agent: Agent, env: dict, task: str, skills_dir: 
 def run(agent: Agent, repo: Path, task: str, log_path: Path) -> tuple[bool, str]:
     """Roda e espera. A saída vai direto para `log_path` (dá para acompanhar ao vivo). Devolve (ok, resumo).
 
-    As skills do dono para a especialidade do gato vão numa pasta temporária montada em ~/.openhands/skills
-    (formato nativo do OpenHands), apagada no fim."""
+    As skills do gato vão numa pasta ~/.openhands temporária (com escrita, para o OpenHands gravar as conversas; montar só
+    ~/.openhands/skills fazia o Docker criar ~/.openhands como root e o OpenHands quebrar ao ligar), apagada no fim."""
     import shutil
     from . import skills
     name = f"leona-oh-{uuid.uuid4().hex[:10]}"
-    skills_dir = log_path.parent / f".skills-{name}"
+    home = log_path.parent / f".oh-{name}"
+    skills_dir = home / "skills"
     try:
         has = skills.export_for(agent, skills_dir) > 0
         return _run(agent, repo, task, log_path, name, skills_dir if has else None)
     finally:
-        shutil.rmtree(skills_dir, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
 
 
 def _run(agent: Agent, repo: Path, task: str, log_path: Path, name: str, skills_dir: Path | None) -> tuple[bool, str]:
@@ -100,9 +101,29 @@ def _run(agent: Agent, repo: Path, task: str, log_path: Path, name: str, skills_
     if err:
         return False, explain_error(err)
     finish = finish_message(events)
+    if not finish and not any(e.get("kind") == "ActionEvent" for e in events):
+        crash = _crash_line(log_path)
+        if crash:
+            return False, f"o OpenHands quebrou antes de começar: {crash}"
     if code != 0 and not finish:
         return False, f"o OpenHands saiu com código {code}"
     return True, finish or "terminou sem mensagem final"
+
+
+def _crash_line(log_path: Path) -> str:
+    """A última linha de erro Python do log (ex: 'PermissionError: ...'), se o OpenHands quebrou."""
+    import re
+    try:
+        text = log_path.read_text(errors="replace")
+    except OSError:
+        return ""
+    hits = re.findall(r"^\s*([A-Z][A-Za-z]*(?:Error|Exception)):\s*(.*)$", text, re.M)
+    if not hits:
+        return ""
+    kind, msg = hits[-1]
+    nxt = text.split(f"{kind}: {msg}", 1)[-1].lstrip().splitlines()[:1]     # o caminho às vezes vem na linha seguinte
+    tail = nxt[0].strip() if nxt and (not msg.strip() or msg.rstrip().endswith(":")) else ""
+    return f"{kind}: {msg.strip()} {tail}".strip()[:300]
 
 
 def explain_error(e: dict) -> str:

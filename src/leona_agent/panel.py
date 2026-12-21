@@ -190,6 +190,8 @@ def make_handler(port: int):
                 return self._run(lambda: {"chave": ops.ensure_key()})
             if route == "/api/skills":
                 return self._run(lambda: skills.save(body))
+            if m := re.fullmatch(r"/api/skills/([a-z0-9-]+)/gatos", route):
+                return self._run(lambda: skills.set_cats(m[1], body.get("gatos") or []))
             if m := re.fullmatch(r"/api/skills/([a-z0-9-]+)/apagar", route):
                 return self._run(lambda: (skills.delete(m[1]), {"ok": True})[1])
             if route == "/api/ambiente/alvos":

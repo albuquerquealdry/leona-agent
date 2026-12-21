@@ -139,8 +139,8 @@ def test_skills_export_native_openhands_format(tmp_path):
 def test_openhands_mounts_skills_read_only(tmp_path):
     from leona_agent import openhands
     a = agents.validate(dict(name="novelo", especialidade="sre", model="m"))
-    out = openhands.argv(tmp_path, "x", a, {}, "tarefa", tmp_path / "sk")
-    assert f"{(tmp_path / 'sk').resolve()}:/home/agente/.openhands/skills:ro" in out
+    out = openhands.argv(tmp_path, "x", a, {}, "tarefa", tmp_path / "home" / "skills")
+    assert f"{(tmp_path / 'home').resolve()}:/home/agente/.openhands" in out          # o ~/.openhands todo, com escrita
     assert not any(".openhands/skills" in x for x in openhands.argv(tmp_path, "x", a, {}, "tarefa"))   # sem skills, sem mount
 
 
@@ -188,3 +188,20 @@ def test_deploy_needs_compose_and_owner_ok(proj, monkeypatch):
     assert "PRECISA DO OK" in ops.deploy(proj, "novelo", "vm-web", owner_ok=True)    # primeira vez sempre pergunta
     out = ops.deploy(proj, "novelo", "vm-web", owner_ok=True)
     assert "implantado" in out and any("docker compose -f docker-compose.yml up -d --build" in str(x) for x in sent)
+
+
+def test_assign_skill_to_cats_from_the_skill_page(proj):
+    skills.save({"titulo": "Grafana", "corpo": "apt install grafana", "novo": True})
+    r = skills.set_cats("grafana", ["novelo", "pipoca"])
+    assert sorted(r["gatos"]) == ["novelo", "pipoca"]
+    assert skills.set_cats("grafana", ["novelo"])["gatos"] == ["novelo"]
+    assert agents.load_agent("pipoca").skills == [] and agents.load_agent("novelo").skills == ["grafana"]
+    with pytest.raises(ValueError):
+        skills.set_cats("grafana", ["fantasma"])
+
+
+def test_openhands_crash_at_start_is_reported(tmp_path):
+    from leona_agent import openhands
+    log = tmp_path / "C7-5.log"
+    log.write_text("Initializing agent...\nPermissionError: [Errno 13] Permission denied: \n'/home/agente/.openhands/conversations'\nGoodbye!\n")
+    assert "PermissionError" in openhands._crash_line(log) and "conversations" in openhands._crash_line(log)
