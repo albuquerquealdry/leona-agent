@@ -64,12 +64,31 @@ def check_code(work: Path) -> str | None:
     return None
 
 
-def _tofu(slug: str, work: Path, args: list[str], timeout: int = TIMEOUT) -> tuple[int, str]:
+PLAN_TIMEOUT = 6 * 60      # init/plan: alvo que não responde não pode segurar a trava do state por 15 min
+
+
+def _running_runners(slug: str) -> list[str]:
+    r = subprocess.run(["docker", "ps", "-q", "--filter", "label=leona.iac=1", "--filter", f"label=leona.project={slug}"],
+                       capture_output=True, text=True)
+    return r.stdout.split()
+
+
+def _clear_stale_lock(slug: str) -> None:
+    """Runner morto deixa a trava do state para trás; sem runner deste projeto rodando, a trava é velha."""
+    lock = _base(slug) / "state" / ".terraform.tfstate.lock.info"
+    if lock.exists() and not _running_runners(slug):
+        lock.unlink()
+
+
+def _tofu(slug: str, work: Path, args: list[str], timeout: int | None = None) -> tuple[int, str]:
+    import uuid
+    timeout = timeout or (TIMEOUT if args and args[0] == "apply" else PLAN_TIMEOUT)
+    name = f"leona-iac-{slug[:30]}-{uuid.uuid4().hex[:8]}"
     state, cache = _base(slug) / "state", DATA_DIR / "infra" / "_plugins"
     state.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
     env = alvos.env_for(slug)
-    argv = ["docker", "run", "--rm", "--init", "--label", "leona.iac=1", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+    argv = ["docker", "run", "--rm", "--init", "--name", name, "--label", "leona.iac=1", "--label", f"leona.project={slug}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--memory", "1g", "--pids-limit", "256", "--user", "1000:1000",
             "-v", f"{work.resolve()}:/work", "-v", f"{state.resolve()}:/state", "-v", f"{cache.resolve()}:/cache",
             "-e", "TF_PLUGIN_CACHE_DIR=/cache", "-e", "TF_IN_AUTOMATION=1", "-e", "HOME=/tmp", "-e", "TF_INPUT=0"]
@@ -84,7 +103,9 @@ def _tofu(slug: str, work: Path, args: list[str], timeout: int = TIMEOUT) -> tup
     try:
         r = subprocess.run(argv + [IMAGE, *args], capture_output=True, text=True, timeout=timeout, env=proc_env)
     except subprocess.TimeoutExpired:
-        return 124, f"o tofu passou de {timeout // 60} min e foi interrompido"
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True)    # matar o cliente não para o container
+        _clear_stale_lock(slug)
+        return 124, f"o tofu passou de {timeout // 60} min e foi interrompido (o alvo não respondeu a tempo: ConnectTimeout)"
     return r.returncode, _scrub(r.stdout + r.stderr, env)
 
 
@@ -120,6 +141,7 @@ def plan(slug: str, repo: Path, ref: str, card: str) -> dict:
     """Roda init + plan e guarda o plan.bin. Devolve {ok, texto, mudancas, destroi}."""
     work = workdir(slug, card)
     with _locks.setdefault(slug, threading.Lock()):
+        _clear_stale_lock(slug)
         _export(repo, ref, work)
         bad = check_code(work)
         if bad:
@@ -146,6 +168,7 @@ def apply(slug: str, card: str) -> dict:
     if not (work / "plan.bin").exists():
         raise ValueError("não há plano salvo para este card; peça para o gato refazer")
     with _locks.setdefault(slug, threading.Lock()):
+        _clear_stale_lock(slug)
         code, out = _tofu(slug, work, ["apply", "-input=false", "-no-color", "-auto-approve", "plan.bin"])
         if code != 0:
             return {"ok": False, "texto": out[-8000:], "hosts": []}

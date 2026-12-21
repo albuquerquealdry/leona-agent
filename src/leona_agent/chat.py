@@ -212,6 +212,8 @@ def system_for(p: dict, agent: Agent) -> str:
                 "- testar_alvo(alvo): confere o acesso a um alvo de IaC (ex: o Proxmox) e vê templates e IDs livres.\n"
                 "- implantar(maquina): leva a versão aprovada (main) do projeto para a máquina e roda docker compose up. "
                 "Precisa de docker-compose.yml na main e do OK do dono (pergunte mostrando a máquina; rode de novo quando ele disser sim).\n"
+                "Card de infraestrutura NÃO roda local (não é um app): nunca ofereça rodar local para ele; o que o dono "
+                "revisa é o plano.\n"
                 "Você NUNCA precisa de senha: o leona entra nas máquinas com a chave SSH dele e nos alvos com o token cadastrado. "
                 "Máquina nova não se pede ao dono: você cria por IaC no alvo cadastrado, seguindo as notas dele. Antes de "
                 "pedir qualquer coisa ao dono, confira o AGORA: talvez ele já tenha cadastrado.\n"
