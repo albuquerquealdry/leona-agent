@@ -15,5 +15,7 @@ cat:
   shape: box
   pattern: patch
   accessory: headphones
+skills:
+- apps-que-o-leona-sabe-rodar-local
 ---
 

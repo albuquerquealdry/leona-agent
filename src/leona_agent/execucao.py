@@ -292,7 +292,7 @@ def task_for(p: dict, card: dict, st: dict) -> str:
     from . import alvos, iac, ops
     if agent.especialidade in OPS and alvos.alvos(p):
         key = ops.public_key()
-        out.append(iac.task_section(p["slug"], key["publica"] if key else None))
+        out.append(iac.task_section(p["slug"], key["publica"] if key else None, agent.skills))
     out.append("## Regras\n- Trabalhe só neste repositório (/workspace). Leia o AGENTS.md e o README se existirem.\n"
                "- Faça só o que este card pede; não adiante outros cards.\n"
                "- Escreva testes quando fizer sentido e rode; deixe tudo passando.\n"

@@ -44,6 +44,7 @@ class Tipo:
     env: object = None             # fn(alvo, segredos) -> dict de variáveis de ambiente para o tofu
     contexto: object = None        # fn(alvo, info_do_teste) -> texto para o gato
     revisar: object = None         # fn(alvo, info, resource_changes) -> lista de problemas do plano neste alvo
+    skill: str = ""                # skill com a receita deste tipo de alvo (o gato sem ela recebe o texto na tarefa)
     extra: dict = field(default_factory=dict)
 
 
@@ -97,16 +98,7 @@ def _pve_context(alvo: dict, info: dict | None) -> str:
                    "NENHUM (se precisar, baixe no código com proxmox_virtual_environment_download_file)"))
         if info.get("ids_em_uso"):
             out.append("IDs (vmid) já em uso, não reutilize: " + ", ".join(map(str, info["ids_em_uso"])))
-    out.append("Receita de VM a partir de imagem cloud (testada contra este provider; o leona NÃO tem SSH no nó do Proxmox):\n"
-               "- proxmox_virtual_environment_download_file com content_type = \"import\", datastore_id = um storage com conteúdo\n"
-               "  'import' (ex: local) e file_name terminando em .qcow2 (a imagem cloud do Ubuntu é qcow2).\n"
-               "- no disk da VM use import_from = <id do download_file> (NÃO use file_id: ele exige SSH no nó e a VM nasce sem disco).\n"
-               "- agent { enabled = false } a menos que o qemu-guest-agent seja instalado; sem ele o provider fica esperando.\n"
-               "- IP fixo por initialization.ip_config (o remote-exec conecta nesse IP).\n"
-               "Receita de CONTAINER (LXC):\n"
-               "- sempre unprivileged = true (o padrão do provider é privilegiado, e o Proxmox só deixa o root LOGADO criar\n"
-               "  container privilegiado com features: com token de API dá 403).\n"
-               "- Docker dentro do container: unprivileged = true + features { nesting = true, keyctl = true }.")
+    out.append("Como criar VM e container aqui: siga a skill 'Proxmox: VM e container' (receita testada neste ambiente).")
     if alvo.get("notas"):
         out.append(f"Notas do dono: {alvo['notas']}")
     return "\n".join(out)
@@ -156,7 +148,7 @@ PROXMOX = Tipo(
                    "(ex: VM.Allocate, VM.Config.*, VM.PowerMgmt, VM.Audit, Datastore.AllocateSpace, Datastore.Audit, SDN.Use, "
                    "Sys.Audit) e dê ao usuário no nó/storage que ele pode usar; 3) em API Tokens, crie um token para leona@pve "
                    "(desmarque 'Privilege Separation' ou dê o mesmo papel ao token) e cole o ID e o segredo aqui. Nunca use o root."),
-    test=_pve_test, env=_pve_env, contexto=_pve_context, revisar=_pve_review,
+    test=_pve_test, env=_pve_env, contexto=_pve_context, revisar=_pve_review, skill="proxmox-vm-e-container",
 )
 
 TIPOS = {t.id: t for t in (PROXMOX,)}
@@ -319,3 +311,8 @@ def review_plan(slug: str, changes: list) -> list[str]:
                 info = None
         out += t.revisar(a, info, changes)
     return out
+
+
+def skills_for(slug: str) -> list[str]:
+    """Skills com as receitas dos tipos de alvo que o projeto usa (ex: proxmox-vm-e-container)."""
+    return list(dict.fromkeys(TIPOS[a["tipo"]].skill for a in alvos(ambiente.ctx(slug)) if TIPOS[a["tipo"]].skill))

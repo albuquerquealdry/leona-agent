@@ -345,3 +345,16 @@ def test_proxmox_review_flags_privileged_container_with_features(ops_project):
     assert len(probs) == 1 and "unprivileged = true" in probs[0]
     ch[0]["change"]["after"]["unprivileged"] = True
     assert alvos.review_plan(ops_project, ch) == []
+
+
+def test_target_recipe_comes_from_the_skill_with_safety_net(ops_project):
+    from leona_agent import skills
+    skills.save({"titulo": "Proxmox: VM e container", "corpo": "use import_from e unprivileged = true", "novo": True})
+    alvos.save(ops_project, PVE)
+    p = P.load(ops_project)
+    task = E.task_for(p, p["cards"][0], {})                         # novelo não tem a skill: a receita vem na tarefa
+    assert "Receita do alvo (skill 'Proxmox: VM e container')" in task and "use import_from" in task
+    a = agents.load_agent("novelo")
+    agents.save_agent(agents.validate({**agents.to_dict(a), "skills": ["proxmox-vm-e-container"]}))
+    task = E.task_for(P.load(ops_project), p["cards"][0], {})
+    assert "Receita do alvo" not in task and "Proxmox: VM e container" in task   # tem a skill: vai como skill nativa, sem duplicar

@@ -182,7 +182,7 @@ def apply(slug: str, card: str) -> dict:
     return {"ok": True, "texto": out[-8000:], "hosts": hosts if isinstance(hosts, list) else []}
 
 
-def task_section(slug: str, agent_pub_key: str | None) -> str:
+def task_section(slug: str, agent_pub_key: str | None, agent_skills: list | None = None) -> str:
     """O que o gato de operações precisa saber para escrever IaC neste projeto."""
     provs = alvos.providers_for(slug)
     req = "\n".join(f'    {name} = {{\n      source  = "{src}"\n      version = "{ver}"\n    }}' for name, (src, ver) in provs.items())
@@ -200,15 +200,18 @@ def task_section(slug: str, agent_pub_key: str | None) -> str:
            "- Para cada máquina/container que dá para acessar por SSH, exponha no output leona_hosts:\n"
            "  output \"leona_hosts\" { value = [{ nome = \"ct-app\", endereco = \"10.0.0.61\", usuario = \"root\" }] }\n"
            "  (endereço sem máscara; assim o time já entra nela depois de criada).\n"
-           "- Siga as notas do dono no alvo: se ele pediu MÁQUINA/VM, crie VM (proxmox_virtual_environment_vm, com imagem cloud\n"
-           "  baixada por proxmox_virtual_environment_download_file e cloud-init); container LXC só se ele pedir container.\n"
-           "- Se o alvo não tiver o template/imagem que você precisa, baixe no próprio código (proxmox_virtual_environment_download_file).\n"
-           "- Docker dentro de LXC exige features { nesting = true, keyctl = true }.\n"
-           "- Use só argumentos que existem no provider na versão fixada (confira a documentação; ex: no container é start_on_boot).\n"
-           "- IP fixo dentro da faixa que o dono indicou e um vmid livre.\n"
-           "- Para preparar a máquina nova (ex: instalar Docker numa VM/CT Ubuntu), use provisioner \"remote-exec\" com\n"
+           "- IP fixo dentro da faixa que o dono indicou nas notas do alvo e um vmid livre (a lista vem acima).\n"
+           "- Use só argumentos que existem no provider na versão fixada; a receita de cada tipo de alvo está na skill dele.\n"           "- Para preparar a máquina nova (ex: instalar Docker numa VM/CT Ubuntu), use provisioner \"remote-exec\" com\n"
            "  connection { type = \"ssh\", host = <ip>, user = <usuario>, private_key = file(\"/keys/leona_ops\") }.\n"
            "  Proibido: local-exec, data \"external\" e providers external/local (o leona recusa o plano)."]
+    from . import skills
+    for sid in alvos.skills_for(slug):      # rede de segurança: gato sem a skill do alvo recebe a receita aqui mesmo
+        if sid not in (agent_skills or []):
+            try:
+                sk = skills.load(sid)
+                out.append(f"\n## Receita do alvo (skill '{sk['titulo']}')\n{sk['corpo']}")
+            except (FileNotFoundError, ValueError):
+                pass
     if agent_pub_key:
         out.append(f"- Coloque esta chave pública do leona no acesso da máquina (ex: initialization.user_account.keys no container "
                    f"Proxmox), para o time entrar por SSH depois:\n  {agent_pub_key}")

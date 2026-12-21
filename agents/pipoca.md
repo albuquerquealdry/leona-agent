@@ -16,5 +16,7 @@ cat:
   shape: round
   pattern: spots
   accessory: bow
+skills:
+- apps-que-o-leona-sabe-rodar-local
 ---
 
