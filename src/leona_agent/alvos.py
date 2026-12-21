@@ -118,11 +118,16 @@ def _pve_review(alvo: dict, info: dict | None, changes: list) -> list[str]:
                 out.append(f"{rc['address']} usa o template {tpl}, que não existe no Proxmox ({alvo['nome']}). "
                            f"Templates que existem: {', '.join(sorted(have)) or 'nenhum'}. Baixe no código com "
                            "proxmox_virtual_environment_download_file (content_type = \"vztmpl\") e use o id dele.")
-        if rc.get("type") == "proxmox_virtual_environment_container" and not after.get("unprivileged"):
+        if rc.get("type") == "proxmox_virtual_environment_container":
             feats = [k for f in after.get("features") or [] for k, v in f.items() if v is True]
-            if feats:
+            if not after.get("unprivileged") and feats:
                 out.append(f"{rc['address']} é um container PRIVILEGIADO (falta unprivileged = true) com features ({', '.join(feats)}): "
                            "o Proxmox só deixa o root logado criar isso, com token dá 403. Use unprivileged = true.")
+            extra = [k for k in feats if k != "nesting"]
+            if extra:
+                out.append(f"{rc['address']} usa features {', '.join(extra)}: com token de API o Proxmox só permite 'nesting' "
+                           "(o resto dá 403). Tire essas features; para serviço simples instale direto no container (apt), "
+                           "e se precisar de Docker use uma VM.")
         for d in after.get("disk") or []:
             fid = d.get("file_id")
             if isinstance(fid, str) and (":iso/" in fid or ":import/" in fid):

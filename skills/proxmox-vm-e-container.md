@@ -17,10 +17,14 @@ Aprendido na prática neste leona (Proxmox VE 9, provider bpg/proxmox 0.127.0, a
 5. Preparar a VM (Docker etc.): provisioner `remote-exec` conectando no IP fixo, com `cloud-init status --wait` primeiro.
 
 ## Container (LXC)
-1. SEMPRE `unprivileged = true`. O padrão do provider é privilegiado, e o Proxmox só deixa o root LOGADO na tela criar container privilegiado com features: com token dá 403.
-2. Docker dentro do container: `unprivileged = true` + `features { nesting = true, keyctl = true }`.
-3. Use um template que EXISTA no alvo (a lista vem no contexto); se não existir, baixe com download_file `content_type = "vztmpl"`.
-4. No container o argumento é `start_on_boot` (não `on_boot`).
+1. SEMPRE `unprivileged = true`. O padrão do provider é privilegiado, e com token o Proxmox recusa container privilegiado com features (403).
+2. Com token de API, a ÚNICA feature permitida é `nesting`. `keyctl`, `fuse`, `mount` e outras dão 403 ("changing feature flags
+   (except nesting) is only allowed for root@pam"). Então: `features { nesting = true }` e nada mais.
+3. Serviço simples (Grafana, Prometheus, Nginx, banco): instale DIRETO no container pelo pacote oficial (apt), sem Docker.
+   Não precisa de feature nenhuma e é mais leve.
+4. Precisa mesmo de Docker? Prefira uma VM (receita acima). Docker em LXC só com `nesting` às vezes funciona, mas não é garantido.
+5. Use um template que EXISTA no alvo (a lista vem no contexto); se não existir, baixe com download_file `content_type = "vztmpl"`.
+6. No container o argumento é `start_on_boot` (não `on_boot`).
 
 ## Sempre
 - vmid livre (a lista de IDs em uso vem no contexto) e IP dentro da faixa que o dono deixou nas notas do alvo.

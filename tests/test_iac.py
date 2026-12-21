@@ -344,6 +344,9 @@ def test_proxmox_review_flags_privileged_container_with_features(ops_project):
     probs = alvos.review_plan(ops_project, ch)
     assert len(probs) == 1 and "unprivileged = true" in probs[0]
     ch[0]["change"]["after"]["unprivileged"] = True
+    probs = alvos.review_plan(ops_project, ch)                     # sem privilégio, mas keyctl continua proibido para token
+    assert len(probs) == 1 and "keyctl" in probs[0] and "só permite 'nesting'" in probs[0]
+    ch[0]["change"]["after"]["features"] = [{"nesting": True, "keyctl": False}]
     assert alvos.review_plan(ops_project, ch) == []
 
 
