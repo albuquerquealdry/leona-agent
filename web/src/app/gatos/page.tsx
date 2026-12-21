@@ -279,7 +279,7 @@ function Editor({ initial, meta, cat, models, modelsErr, onDone }: { initial: Dr
   );
 }
 
-/** Skills que este gato recebe: marca as existentes ou cria uma nova já dada para ele (vale ao salvar o gato). */
+/** Skills que este gato recebe: cartões para ligar/desligar, ou criar uma nova já dada para ele (vale ao salvar o gato). */
 function SkillsPicker({ nick, value, onChange }: { nick: string; value: string[]; onChange: (v: string[]) => void }) {
   const all = useApi<Skill[]>("/api/skills");
   const [novo, setNovo] = useState<{ titulo: string; descricao: string; corpo: string } | null>(null);
@@ -292,28 +292,47 @@ function SkillsPicker({ nick, value, onChange }: { nick: string; value: string[]
     catch (e) { setErr((e as Error).message); }
     setBusy(false);
   };
+  const on = (all.data ?? []).filter((s) => value.includes(s.id)).length;
   return (
     <div className="card stack">
-      <div className="group"><b>Skills</b> <span className="faint" style={{ fontSize: ".8rem" }}>o que você ensinou e quer que {nick} siga (no chat e no OpenHands)</span></div>
+      <div className="sk-head">
+        <div><b>Skills</b> <span className="faint" style={{ fontSize: ".8rem" }}>o que {nick} segue no chat e no OpenHands</span></div>
+        <span className="faint" style={{ fontSize: ".8rem" }}>{on ? `${on} ligada${on > 1 ? "s" : ""}` : "nenhuma ligada"}</span>
+      </div>
       {all.data?.length === 0 && !novo && <span className="muted" style={{ fontSize: ".86rem" }}>Nenhuma skill criada ainda.</span>}
-      {all.data?.map((s) => (
-        <label key={s.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
-          <input type="checkbox" checked={value.includes(s.id)} onChange={() => toggle(s.id)} style={{ marginTop: 3 }} />
-          <span><b style={{ fontSize: ".9rem" }}>{s.titulo}</b>{s.descricao && <span className="muted" style={{ fontSize: ".84rem" }}> · {s.descricao}</span>}</span>
-        </label>
-      ))}
+      <div className="sk-tiles">
+        {all.data?.map((s) => {
+          const sel = value.includes(s.id);
+          return (
+            <button type="button" key={s.id} className={`sk-tile ${sel ? "on" : ""}`} onClick={() => toggle(s.id)} aria-pressed={sel}>
+              <span className="sk-tick" aria-hidden>{sel ? "✓" : ""}</span>
+              <span className="sk-tile-body">
+                <b>{s.titulo}</b>
+                {s.descricao && <span>{s.descricao}</span>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
       {err && <span className="warn-line">{err}</span>}
       {novo ? (
-        <div className="stack" style={{ borderTop: "1px solid var(--line)", paddingTop: 10 }}>
-          <label className="field">Título<input value={novo.titulo} onChange={(e) => setNovo({ ...novo, titulo: e.target.value })} placeholder="ex: Diagnosticar o site fora do ar" /></label>
-          <label className="field">Quando usar<input value={novo.descricao} onChange={(e) => setNovo({ ...novo, descricao: e.target.value })} placeholder="ex: quando o dono disser que o site caiu" /></label>
-          <label className="field">Passo a passo<textarea className="prose mono" rows={6} value={novo.corpo} onChange={(e) => setNovo({ ...novo, corpo: e.target.value })} placeholder={"1. systemctl status nginx\n2. journalctl -u nginx -n 50 --no-pager\nNunca reiniciar o postgres sem perguntar."} /></label>
+        <div className="sk-new stack">
+          <div className="row">
+            <label className="field" htmlFor="nova-sk-t">Título<input id="nova-sk-t" value={novo.titulo} onChange={(e) => setNovo({ ...novo, titulo: e.target.value })} placeholder="ex: Diagnosticar o site fora do ar" /></label>
+            <label className="field" htmlFor="nova-sk-d">Quando usar<input id="nova-sk-d" value={novo.descricao} onChange={(e) => setNovo({ ...novo, descricao: e.target.value })} placeholder="ex: quando o site cair" /></label>
+          </div>
+          <label className="field" htmlFor="nova-sk-c">Passo a passo<textarea id="nova-sk-c" className="sk-text" rows={6} value={novo.corpo} onChange={(e) => setNovo({ ...novo, corpo: e.target.value })} placeholder={"1. `systemctl status nginx`\n2. `journalctl -u nginx -n 50 --no-pager`\n- Nunca reiniciar o postgres sem perguntar."} /></label>
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" className="btn sm" disabled={busy || !novo.titulo.trim() || !novo.corpo.trim()} onClick={create}>{busy ? "Criando…" : `Criar e dar para ${nick}`}</button>
             <button type="button" className="btn ghost sm" onClick={() => setNovo(null)}>Cancelar</button>
           </div>
         </div>
-      ) : <div><button type="button" className="btn ghost sm" onClick={() => setNovo({ titulo: "", descricao: "", corpo: "" })}>+ Criar skill nova</button></div>}
+      ) : (
+        <div style={{ display: "flex", gap: 8 }}>
+          <button type="button" className="btn ghost sm" onClick={() => setNovo({ titulo: "", descricao: "", corpo: "" })}>+ Criar skill nova</button>
+          <a className="btn ghost sm" href="/skills/">Ver todas as skills</a>
+        </div>
+      )}
     </div>
   );
 }
