@@ -342,7 +342,7 @@ def test_proxmox_review_flags_privileged_container_with_features(ops_project):
            "change": {"actions": ["create"], "after": {"features": [{"nesting": True, "keyctl": True}],
                       "operating_system": [{"template_file_id": "local:vztmpl/debian-12.tar.zst"}]}}}]
     probs = alvos.review_plan(ops_project, ch)
-    assert len(probs) == 1 and "unprivileged = true" in probs[0]
+    assert len(probs) == 2 and "unprivileged = true" in probs[0] and "keyctl" in probs[1]
     ch[0]["change"]["after"]["unprivileged"] = True
     probs = alvos.review_plan(ops_project, ch)                     # sem privilégio, mas keyctl continua proibido para token
     assert len(probs) == 1 and "keyctl" in probs[0] and "só permite 'nesting'" in probs[0]
