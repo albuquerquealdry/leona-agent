@@ -181,3 +181,39 @@ def test_redo_keeps_previous_attempt_and_build_output_stays_out(team, monkeypatc
     assert ".next" not in git(repo, "show", "--name-only", "--format=", "card/C1")
     E.back_to_queue(p["slug"], "C1")
     assert "tentativa/C1-1" in git(repo, "branch")
+
+
+def test_card_runs_in_its_own_worktree_and_main_stays_clean(team, monkeypatch):
+    p = _ready_project(team)
+    seen = {}
+
+    def run(agent, wt, task, log):
+        repo = E.repo_of(p)
+        seen["wt"] = wt
+        (wt / "app.py").write_text("print('oi')\n")
+        seen["main_branch"] = git(repo, "branch", "--show-current")
+        seen["main_status"] = git(repo, "status", "--porcelain")      # a pasta principal não vê o trabalho do card
+        E._clean_main(repo)                                           # aprovar/executar outro card no meio não quebra nada
+        assert (wt / "app.py").exists()                               # e não descarta o que o OpenHands fez
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("")
+        return True, "fiz"
+    monkeypatch.setattr(E, "run_card", run)
+    v = E.start(p["slug"], background=False)
+    assert seen["wt"] == E.worktree_of(p["slug"], "C1") and seen["main_branch"] == "main" and seen["main_status"] == ""
+    assert v["cards"]["C1"]["status"] == "revisar" and v["cards"]["C1"]["arquivos"] == [{"status": "A", "arquivo": "app.py"}]
+    assert not E.worktree_of(p["slug"], "C1").exists()               # pasta do card some; a branch fica para revisão
+    E.approve(p["slug"], "C1")
+    assert (E.repo_of(p) / "app.py").exists()
+
+
+def test_openhands_mounts_git_dir_for_worktree(team, tmp_path):
+    from leona_agent import agents as A
+    p = _ready_project(team)
+    repo = E.prepare_repo(p)
+    wt = E.new_worktree(repo, p["slug"], "C1")
+    argv = openhands.argv(wt, "x", A.load_agent("biscoito"), {}, "t")
+    common = str((repo / ".git").resolve())
+    assert f"{common}:{common}" in argv and f"{wt.resolve()}:/workspace" in argv
+    E._drop_branch(repo, "card/C1")
+    assert not wt.exists() and "card/C1" not in git(repo, "branch")

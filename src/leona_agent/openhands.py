@@ -54,6 +54,10 @@ def argv(repo: Path, name: str, agent: Agent, env: dict, task: str, skills_dir: 
            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
            "--memory", "2g", "--cpus", "2", "--pids-limit", "512",
            "--tmpfs", "/home/agente:rw,uid=1000,gid=1000,size=512m"]
+    git = Path(repo) / ".git"
+    if git.is_file():   # worktree: o .git aponta para o repo principal pelo caminho do host; monta no mesmo caminho
+        common = Path(git.read_text().split("gitdir:", 1)[1].strip()).parent.parent
+        out += ["-v", f"{common}:{common}"]
     if skills_dir:   # skills do dono no lugar onde o OpenHands procura as skills do usuário (só leitura)
         out += ["-v", f"{Path(skills_dir).resolve()}:/home/agente/.openhands/skills:ro"]
     for k in env:

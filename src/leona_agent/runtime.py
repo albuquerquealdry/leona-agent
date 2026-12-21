@@ -142,32 +142,30 @@ def _log(s: CardState, sufixo: str = "") -> Path:
 def executar(s: CardState) -> CardState:
     _passo(s, "executar")
     p, card, agent, repo = _ctx(s)
-    E._git(repo, "checkout", "-q", "-f", "-B", f"card/{s['card']}", "main")   # retomar aqui = recomeçar a tentativa limpa:
-    E._git(repo, "clean", "-fdq")                                            # sem arquivos de um OpenHands que morreu no meio
+    wt = E.new_worktree(repo, s["slug"], s["card"])    # pasta própria do card; retomar aqui = recomeçar a tentativa limpa
     before = keys.spend_of(agent.name)
-    ok, msg = E.run_card(agent, repo, E.task_for(p, card, E.state(s["slug"])), _log(s))
+    ok, msg = E.run_card(agent, wt, E.task_for(p, card, E.state(s["slug"])), _log(s))
     cur = E.state(s["slug"]).get(s["card"], {})
     cancel = cur.get("status") != "fazendo" or cur.get("tentativa") != s["tentativa"]
     return {"ok": ok, "msg": msg, "gasto_antes": before, "custo": max(0.0, keys.spend_of(agent.name) - before), "cancelado": cancel}
 
 
-def _commit(repo: Path, card: dict, agent, titulo: str) -> list:
-    branch = f"card/{card['id']}"
-    E._git(repo, "checkout", "-q", branch)
-    E.ensure_gitignore(repo)
-    E._git(repo, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".next", "node_modules", ".npm", check=False)
-    E._git(repo, "add", "-A")
-    if E._git(repo, "diff", "--cached", "--name-only"):
-        E._git(repo, "commit", "-q", "--no-verify", "-m", f"{titulo}\n\nFeito por {agent.display} (OpenHands).")
+def _commit(repo: Path, slug: str, card: dict, agent, titulo: str) -> list:
+    """Commita no worktree do card (a pasta principal do projeto não é tocada)."""
+    branch, wt = f"card/{card['id']}", E.worktree_of(slug, card["id"])
+    E.ensure_gitignore(wt)
+    E._git(wt, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".next", "node_modules", ".npm", check=False)
+    E._git(wt, "add", "-A")
+    if E._git(wt, "diff", "--cached", "--name-only"):
+        E._git(wt, "commit", "-q", "--no-verify", "-m", f"{titulo}\n\nFeito por {agent.display} (OpenHands).")
     files = [ln.split("\t") for ln in E._git(repo, "diff", "--name-status", f"main...{branch}").splitlines() if ln]
-    E._git(repo, "checkout", "-q", "main")
     return [{"status": f[0][0], "arquivo": f[-1]} for f in files]
 
 
 def commitar(s: CardState) -> CardState:
     _passo(s, "commitar")
     _, card, agent, repo = _ctx(s)
-    return {"arquivos": _commit(repo, card, agent, f"{s['card']}: {card['titulo']}")}
+    return {"arquivos": _commit(repo, s["slug"], card, agent, f"{s['card']}: {card['titulo']}")}
 
 
 def planejar(s: CardState) -> CardState:
@@ -183,9 +181,8 @@ def planejar(s: CardState) -> CardState:
 def corrigir(s: CardState) -> CardState:
     _passo(s, "corrigir")
     p, card, agent, repo = _ctx(s)
-    E._git(repo, "checkout", "-q", f"card/{s['card']}")
-    _, fmsg = E.run_card(agent, repo, E.fix_task(p, card, s["plano"]["texto"]), _log(s, "-correcao"))
-    arquivos = _commit(repo, card, agent, f"{s['card']}: corrige o plano da infraestrutura")
+    _, fmsg = E.run_card(agent, E.worktree_of(s["slug"], s["card"]), E.fix_task(p, card, s["plano"]["texto"]), _log(s, "-correcao"))
+    arquivos = _commit(repo, s["slug"], card, agent, f"{s['card']}: corrige o plano da infraestrutura")
     return {"correcoes": s.get("correcoes", 0) + 1, "arquivos": arquivos, "custo": max(0.0, keys.spend_of(agent.name) - s.get("gasto_antes", 0.0)),
             "plano": {**s["plano"], "correcao": fmsg[:1500]}}
 
@@ -207,6 +204,7 @@ def finalizar(s: CardState) -> CardState:
         if pl:
             E._set(s["slug"], s["card"], iac=pl)
             msg += ("\n\nPlano da infraestrutura: " + E._plan_line(pl)) if pl["ok"] else "\n\nO plano da infraestrutura FALHOU (veja no card)."
+        E.remove_worktree(repo, s["slug"], s["card"])   # a branch fica para revisão; a pasta do card não é mais precisa
         E._finish(s["slug"], s["card"], "revisar", msg, files, cost)
     return {}
 

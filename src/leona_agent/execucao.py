@@ -177,14 +177,40 @@ def prepare_repo(p: dict) -> Path:
 
 def _clean_main(repo: Path) -> None:
     """Deixa a main limpa para o próximo card. Arquivo versionado alterado = mudança de verdade, quem resolve é o dono.
-    Lixo não versionado (saída de build/cache que um card gerou e a .gitignore da main ainda não cobre) é apagado;
-    o que a main ignora (node_modules, .venv) fica, para o próximo card não reinstalar tudo."""
+    Lixo não versionado (saída de build/cache) é apagado; o que a main ignora (node_modules, .venv) fica.
+    Os cards rodam cada um no PRÓPRIO worktree (dados/worktrees/...), então a pasta principal fica sempre na main e
+    isto nunca descarta o trabalho de um card em andamento."""
     if _git(repo, "branch", "--show-current") != "main":
-        _git(repo, "checkout", "-q", "-f", "main")
+        if _git(repo, "status", "--porcelain", "--untracked-files=no"):
+            raise ValueError(f"a pasta principal de {repo} está fora da main e com mudanças; resolva antes (git status)")
+        _git(repo, "checkout", "-q", "main")
     if _git(repo, "status", "--porcelain", "--untracked-files=no"):
         raise ValueError(f"há arquivos versionados alterados na main de {repo} (git status mostra quais); resolva antes de executar um card")
     if _git(repo, "status", "--porcelain"):
         _git(repo, "clean", "-fdq")
+
+
+def worktree_of(slug: str, card_id: str) -> Path:
+    return DATA_DIR / "worktrees" / slug / card_id
+
+
+def new_worktree(repo: Path, slug: str, card_id: str) -> Path:
+    """Pasta própria do card, na branch card/<id> criada da main (o OpenHands trabalha só aqui)."""
+    remove_worktree(repo, slug, card_id)
+    wt = worktree_of(slug, card_id)
+    wt.parent.mkdir(parents=True, exist_ok=True)
+    _git(repo, "worktree", "add", "-q", "-f", "-B", f"card/{card_id}", str(wt), "main")
+    return wt
+
+
+def remove_worktree(repo: Path, slug: str, card_id: str) -> None:
+    wt = worktree_of(slug, card_id)
+    if wt.exists():
+        _git(repo, "worktree", "remove", "--force", str(wt), check=False)
+        if wt.exists():
+            import shutil
+            shutil.rmtree(wt, ignore_errors=True)
+    _git(repo, "worktree", "prune", check=False)
 
 
 def card_id_of(value) -> str:
@@ -224,9 +250,10 @@ def _stop_app_of(slug: str, card_id: str) -> None:
 
 
 def _drop_branch(repo: Path, branch: str) -> None:
-    if _git(repo, "branch", "--show-current", check=False) == branch:
-        _git(repo, "checkout", "-q", "-f", "main")
-        _git(repo, "clean", "-fdq")
+    if branch.startswith("card/"):
+        remove_worktree(repo, repo.name, branch.split("/", 1)[1])
+    if _git(repo, "branch", "--show-current", check=False) == branch:   # projetos antigos, de antes dos worktrees
+        _git(repo, "checkout", "-q", "main")
     _git(repo, "branch", "-D", branch, check=False)
 
 
