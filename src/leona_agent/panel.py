@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
 
-from . import agents, alvos, aprovacoes, apps, catalogo, ferramentas, chat, execucao, keys, ops, planner, projetos, provedores, skills
+from . import agents, alvos, ambiente, aprovacoes, apps, catalogo, ferramentas, chat, execucao, keys, ops, planner, projetos, provedores, skills
 from .config import GATEWAY_KEY, GATEWAY_URL, ROOT
 
 WEB = ROOT / "web" / "out"   # gerado por `npm run build` em web/ (Next.js, export estático)
@@ -51,6 +51,11 @@ def live_now() -> str:
         return "Salvo no arquivo. Tem card rodando, então o gateway não foi reiniciado: clique em Aplicar quando ele terminar."
     provedores.apply(False)
     return "Salvo e no ar: já dá para escolher na tela Gatos."
+
+
+def env_view() -> dict:
+    g = ambiente.geral()
+    return {"slug": ambiente.GERAL, "ambiente": {"hosts": ambiente.own(g, "hosts")}, "alvos": alvos.public(g)}
 
 
 def project_view(p: dict) -> dict:
@@ -138,6 +143,10 @@ def make_handler(port: int):
                 return self._run(lambda: {"chave": ops.public_key()})
             if route == "/api/gatos/catalogo":
                 return self._run(catalogo.load)
+            if route == "/api/ambiente":
+                return self._run(env_view)
+            if route == "/api/ambiente/ops":
+                return self._run(lambda: {"historico": ops.history(ambiente.GERAL)})
             if route == "/api/alvos/tipos":
                 return self._run(alvos.tipos_view)
             if route == "/api/skills":
@@ -183,6 +192,18 @@ def make_handler(port: int):
                 return self._run(lambda: skills.save(body))
             if m := re.fullmatch(r"/api/skills/([a-z0-9-]+)/apagar", route):
                 return self._run(lambda: (skills.delete(m[1]), {"ok": True})[1])
+            if route == "/api/ambiente/alvos":
+                return self._run(lambda: (alvos.save(ambiente.GERAL, body), env_view())[1])
+            if m := re.fullmatch(r"/api/ambiente/alvos/([a-z0-9-]+)/apagar", route):
+                return self._run(lambda: (alvos.remove(ambiente.GERAL, m[1]), env_view())[1])
+            if m := re.fullmatch(r"/api/ambiente/alvos/([a-z0-9-]+)/testar", route):
+                return self._run(lambda: ferramentas.call("testar_alvo", projeto=ambiente.GERAL, alvo=m[1]))
+            if route == "/api/ambiente/hosts":
+                return self._run(lambda: (ops.save_host(ambiente.GERAL, body), env_view())[1])
+            if m := re.fullmatch(r"/api/ambiente/hosts/([a-z0-9-]+)/apagar", route):
+                return self._run(lambda: (ops.remove_host(ambiente.GERAL, m[1]), env_view())[1])
+            if m := re.fullmatch(r"/api/ambiente/hosts/([a-z0-9-]+)/testar", route):
+                return self._run(lambda: ferramentas.call("testar_conexao", projeto=ambiente.GERAL, maquina=m[1]))
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/alvos", route):
                 return self._run(lambda: (alvos.save(m[1], body), project_view(projetos.load(m[1])))[1])
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/alvos/([a-z0-9-]+)/apagar", route):
@@ -270,5 +291,9 @@ def serve_panel(port: int = 8088) -> None:
     # que o outro painel está executando (aconteceu: um segundo painel subido por engano matou um card no meio).
     srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(port))
     execucao.recover()
+    try:
+        ambiente.ensure_avulso()      # projeto fixo para pedidos fora de projeto
+    except Exception:  # noqa: BLE001
+        pass
     print(f"painel em http://localhost:{port}  (Ctrl+C para sair)", flush=True)
     srv.serve_forever()

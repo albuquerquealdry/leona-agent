@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 import requests
 
-from . import projetos
+from . import ambiente, projetos
 from .config import RUNS_DIR
 
 VAULT = RUNS_DIR / "ops" / "cofre.json"
@@ -166,30 +166,31 @@ def _save_vault(data: dict) -> None:
 
 
 def secrets_of(slug: str, nome: str) -> dict:
-    return _vault().get(slug, {}).get(nome, {})
+    v = _vault()
+    return v.get(slug, {}).get(nome) or v.get(ambiente.GERAL, {}).get(nome, {})
 
 
 # ---------- inventário ----------
 
 def alvos(p: dict) -> list[dict]:
-    return (p.get("ambiente") or {}).get("alvos") or []
+    return ambiente.merged(p, "alvos")
 
 
 def alvo_of(p: dict, nome: str) -> dict:
     for a in alvos(p):
         if a["nome"] == nome:
             return a
-    raise ValueError(f"alvo {nome!r} não existe neste projeto")
+    raise ValueError(f"alvo {nome!r} não existe neste projeto nem no ambiente geral")
 
 
 def public(p: dict) -> list[dict]:
     """Alvos para a tela: sem segredo, só se cada um está preenchido."""
-    vault = _vault().get(p["slug"], {})
     out = []
     for a in alvos(p):
         t = TIPOS.get(a["tipo"])
         secrets = [c.id for c in t.campos if c.tipo == "segredo"] if t else []
-        out.append({**a, "segredos_ok": {s: bool(vault.get(a["nome"], {}).get(s)) for s in secrets}})
+        have = secrets_of(p["slug"] if a.get("origem") != "geral" else ambiente.GERAL, a["nome"])
+        out.append({**a, "segredos_ok": {s: bool(have.get(s)) for s in secrets}})
     return out
 
 
@@ -205,8 +206,8 @@ def save(slug: str, body: dict) -> dict:
     nome = str(body.get("nome", "")).strip().lower()
     if not NAME.match(nome):
         raise ValueError("nome do alvo: letras minúsculas, números e hífen (ex: proxmox-casa)")
-    p = projetos.load(slug)
-    old = next((a for a in alvos(p) if a["nome"] == nome), {})
+    p = ambiente.ctx(slug)
+    old = next((a for a in ambiente.own(p, "alvos") if a["nome"] == nome), {})
     vault = _vault()
     mine = vault.setdefault(slug, {}).setdefault(nome, {})
     item = {"nome": nome, "tipo": tipo.id}
@@ -230,17 +231,19 @@ def save(slug: str, body: dict) -> dict:
     if tipo.id == "proxmox" and not re.match(r"^https://[A-Za-z0-9.\-]+(:\d+)?/?$", item["url"]):
         raise ValueError("endereço da API: https://IP-ou-nome:8006")
     amb = p.setdefault("ambiente", {"hosts": []})
-    amb["alvos"] = [a for a in alvos(p) if a["nome"] != nome] + [item]
-    projetos.save(p)
+    amb["alvos"] = [a for a in ambiente.own(p, "alvos") if a["nome"] != nome] + [item]
+    ambiente.save_ctx(p)
     _save_vault(vault)
     return item
 
 
 def remove(slug: str, nome: str) -> None:
-    p = projetos.load(slug)
-    alvo_of(p, nome)
-    p["ambiente"]["alvos"] = [a for a in alvos(p) if a["nome"] != nome]
-    projetos.save(p)
+    p = ambiente.ctx(slug)
+    if not any(a["nome"] == nome for a in ambiente.own(p, "alvos")):
+        alvo_of(p, nome)
+        raise ValueError(f"o alvo {nome} é do ambiente geral; remova pela tela Ambiente")
+    p["ambiente"]["alvos"] = [a for a in ambiente.own(p, "alvos") if a["nome"] != nome]
+    ambiente.save_ctx(p)
     vault = _vault()
     vault.get(slug, {}).pop(nome, None)
     _save_vault(vault)
@@ -250,7 +253,7 @@ INFO: dict[str, dict] = {}     # f"{slug}/{alvo}" -> último teste ok (templates
 
 
 def test(slug: str, nome: str) -> dict:
-    p = projetos.load(slug)
+    p = ambiente.ctx(slug)
     a = alvo_of(p, nome)
     info = TIPOS[a["tipo"]].test(a, secrets_of(slug, nome))
     INFO[f"{slug}/{nome}"] = info
@@ -259,7 +262,7 @@ def test(slug: str, nome: str) -> dict:
 
 def env_for(slug: str) -> dict:
     """Variáveis de ambiente de TODOS os alvos do projeto, para o container do plan/apply."""
-    p = projetos.load(slug)
+    p = ambiente.ctx(slug)
     env = {}
     for a in alvos(p):
         env.update(TIPOS[a["tipo"]].env(a, secrets_of(slug, a["nome"])))
@@ -267,7 +270,7 @@ def env_for(slug: str) -> dict:
 
 
 def context_for(slug: str) -> str:
-    p = projetos.load(slug)
+    p = ambiente.ctx(slug)
     parts = []
     for a in alvos(p):
         t = TIPOS[a["tipo"]]
@@ -285,14 +288,14 @@ def context_for(slug: str) -> str:
 def providers_for(slug: str) -> dict[str, tuple[str, str]]:
     """{nome_local: (source, versão)} dos providers que o código do projeto pode usar."""
     out = {}
-    for a in alvos(projetos.load(slug)):
+    for a in alvos(ambiente.ctx(slug)):
         t = TIPOS[a["tipo"]]
         out[t.id] = (t.provider, t.versao)
     return out
 
 
 def review_plan(slug: str, changes: list) -> list[str]:
-    p = projetos.load(slug)
+    p = ambiente.ctx(slug)
     out = []
     for a in alvos(p):
         t = TIPOS[a["tipo"]]

@@ -449,9 +449,11 @@ def apply_phase(slug: str, card_id: str) -> None:
     if not res["ok"]:
         _notify("apply_failed", slug, card, res["texto"])
         raise ValueError("o apply falhou e nada foi juntado; veja a saída no card:\n" + res["texto"][-1500:])
+    from . import alvos, ambiente
+    dest = slug if ambiente.own(p, "alvos") else ambiente.GERAL    # alvo geral -> a máquina nova vale para todos
     for h in res["hosts"]:
         try:
-            ops.save_host(slug, {"nome": h.get("nome"), "endereco": h.get("endereco"), "usuario": h.get("usuario", "root"),
+            ops.save_host(dest, {"nome": h.get("nome"), "endereco": h.get("endereco"), "usuario": h.get("usuario", "root"),
                                  "porta": h.get("porta", 22), "papel": f"criada pelo {card_id}"})
         except (ValueError, TypeError):
             pass

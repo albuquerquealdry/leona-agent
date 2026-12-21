@@ -56,7 +56,8 @@ def ensure_key() -> dict:
 # ---------- inventário (por projeto) ----------
 
 def hosts(p: dict) -> list[dict]:
-    return (p.get("ambiente") or {}).get("hosts") or []
+    from . import ambiente
+    return ambiente.merged(p, "hosts")
 
 
 def host_of(p: dict, name: str) -> dict:
@@ -64,7 +65,7 @@ def host_of(p: dict, name: str) -> dict:
         if h["nome"] == name:
             return h
     known = ", ".join(h["nome"] for h in hosts(p)) or "nenhuma"
-    raise ValueError(f"não conheço a máquina {name!r} neste projeto (conheço: {known})")
+    raise ValueError(f"não conheço a máquina {name!r} neste projeto nem no ambiente geral (conheço: {known})")
 
 
 def save_host(slug: str, body: dict) -> dict:
@@ -85,18 +86,22 @@ def save_host(slug: str, body: dict) -> dict:
         raise ValueError("porta fora do intervalo 1-65535")
     host = {"nome": name, "endereco": addr, "porta": port, "usuario": user,
             "papel": str(body.get("papel", "")).strip()[:120], "notas": str(body.get("notas", "")).strip()[:2000]}
-    p = projetos.load(slug)
+    from . import ambiente
+    p = ambiente.ctx(slug)
     amb = p.setdefault("ambiente", {"hosts": []})
-    amb["hosts"] = [h for h in amb.get("hosts", []) if h["nome"] != name] + [host]
-    projetos.save(p)
+    amb["hosts"] = [h for h in ambiente.own(p, "hosts") if h["nome"] != name] + [host]
+    ambiente.save_ctx(p)
     return host
 
 
 def remove_host(slug: str, name: str) -> None:
-    p = projetos.load(slug)
-    host_of(p, name)
-    p["ambiente"]["hosts"] = [h for h in hosts(p) if h["nome"] != name]
-    projetos.save(p)
+    from . import ambiente
+    p = ambiente.ctx(slug)
+    if not any(h["nome"] == name for h in ambiente.own(p, "hosts")):
+        host_of(p, name)
+        raise ValueError(f"a máquina {name} é do ambiente geral; remova pela tela Ambiente")
+    p["ambiente"]["hosts"] = [h for h in ambiente.own(p, "hosts") if h["nome"] != name]
+    ambiente.save_ctx(p)
 
 
 # ---------- política de comandos ----------
@@ -243,7 +248,8 @@ def history(slug: str, n: int = 100) -> list[dict]:
 
 
 def test_host(slug: str, name: str) -> dict:
-    h = host_of(projetos.load(slug), name)
+    from . import ambiente
+    h = host_of(ambiente.ctx(slug), name)
     r = run(h, "hostname; uptime; (. /etc/os-release 2>/dev/null && echo $PRETTY_NAME) || uname -sr", timeout=20)
     audit(slug, quem="dono", host=name, comando="(testar conexão)", classe="ler", codigo=r["codigo"], saida=r["saida"][:1500])
     return {"ok": r["codigo"] == 0, **r}
@@ -251,7 +257,8 @@ def test_host(slug: str, name: str) -> dict:
 
 def execute(slug: str, agent_name: str, host_name: str, cmd: str, owner_ok: bool) -> str:
     """O que a ferramenta rodar_comando faz. Devolve o texto que volta para o gato."""
-    h = host_of(projetos.load(slug), host_name)
+    from . import ambiente
+    h = host_of(ambiente.ctx(slug), host_name)
     klass, why = classify(cmd)
     if klass == "estrutural":
         audit(slug, quem=agent_name, host=host_name, comando=cmd, classe=klass, recusado=why)

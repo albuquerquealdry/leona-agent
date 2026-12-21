@@ -6,7 +6,7 @@ import type { Alvo, Projeto, TipoAlvo } from "@/lib/types";
 type Teste = { ok: boolean; versao?: string; templates?: string[]; ids_em_uso?: number[]; erro?: string };
 
 /** Onde o time de operações cria infraestrutura por IaC (ex: um Proxmox). Os tipos vêm do registro em alvos.py. */
-export default function Alvos({ p, onChange }: { p: Projeto; onChange: (p: Projeto) => void }) {
+export default function Alvos({ p, onChange, base = `/api/projetos/${p.slug}` }: { p: Projeto; onChange: (p: Projeto) => void; base?: string }) {
   const tipos = useApi<TipoAlvo[]>("/api/alvos/tipos").data ?? [];
   const list = p.alvos ?? [];
   const [form, setForm] = useState<Record<string, string> | null>(null);
@@ -22,17 +22,17 @@ export default function Alvos({ p, onChange }: { p: Projeto; onChange: (p: Proje
   };
   const save = async () => {
     setBusy("save"); setErr(null);
-    try { onChange(await api<Projeto>(`/api/projetos/${p.slug}/alvos`, form)); setForm(null); }
+    try { onChange(await api<Projeto>(`${base}/alvos`, form)); setForm(null); }
     catch (e) { setErr((e as Error).message); }
     setBusy(null);
   };
   const test = async (n: string) => {
     setBusy(`t-${n}`);
-    try { setTests((x) => ({ ...x, [n]: { ...(x[n] ?? {}), ...{ erro: undefined } } })); const r = await api<Teste>(`/api/projetos/${p.slug}/alvos/${n}/testar`, {}); setTests((x) => ({ ...x, [n]: r })); }
+    try { setTests((x) => ({ ...x, [n]: { ...(x[n] ?? {}), ...{ erro: undefined } } })); const r = await api<Teste>(`${base}/alvos/${n}/testar`, {}); setTests((x) => ({ ...x, [n]: r })); }
     catch (e) { setTests((x) => ({ ...x, [n]: { ok: false, erro: (e as Error).message } })); }
     setBusy(null);
   };
-  const remove = async (n: string) => { setBusy(`rm-${n}`); try { onChange(await api<Projeto>(`/api/projetos/${p.slug}/alvos/${n}/apagar`, {})); } catch (e) { setErr((e as Error).message); } setBusy(null); };
+  const remove = async (n: string) => { setBusy(`rm-${n}`); try { onChange(await api<Projeto>(`${base}/alvos/${n}/apagar`, {})); } catch (e) { setErr((e as Error).message); } setBusy(null); };
 
   return (
     <div className="stack" style={{ marginTop: 14 }}>
@@ -44,13 +44,14 @@ export default function Alvos({ p, onChange }: { p: Projeto; onChange: (p: Proje
         return (
           <div key={a.nome} className="seg-card">
             <div className="seg-top">
-              <span className="tag mono">{a.nome}</span>
+              <span className="tag mono">{a.nome}</span>{a.origem === "geral" && !base.startsWith("/api/ambiente") && <span className="tag">geral</span>}
               <span className="muted" style={{ fontSize: ".84rem" }}>{t?.nome ?? a.tipo} · <span className="mono">{String(a.url ?? "")}</span></span>
               {Object.values(a.segredos_ok).some((v) => !v) && <span className="tag strong">falta segredo</span>}
               <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
                 <button className="btn ghost sm" disabled={!!busy} onClick={() => test(a.nome)}>{busy === `t-${a.nome}` ? "Testando…" : "Testar conexão"}</button>
-                <button className="btn ghost sm" disabled={!!busy} onClick={() => open(a)}>Editar</button>
-                <button className="btn ghost sm" disabled={!!busy} onClick={() => remove(a.nome)}>Remover</button>
+                {(a.origem !== "geral" || base.startsWith("/api/ambiente")) && <>
+                  <button className="btn ghost sm" disabled={!!busy} onClick={() => open(a)}>Editar</button>
+                  <button className="btn ghost sm" disabled={!!busy} onClick={() => remove(a.nome)}>Remover</button></>}
               </span>
             </div>
             {r && (r.ok

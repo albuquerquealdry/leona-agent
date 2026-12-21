@@ -5,9 +5,9 @@ import type { Host, OpsEntry, Projeto } from "@/lib/types";
 import Alvos from "./Alvos";
 
 /** As máquinas do projeto que o time de operações cuida (o dono ensina onde estão) + a chave SSH do leona. */
-export default function Ambiente({ p, onChange }: { p: Projeto; onChange: (p: Projeto) => void }) {
+export default function Ambiente({ p, onChange, base = `/api/projetos/${p.slug}`, geral = false }: { p: Projeto; onChange: (p: Projeto) => void; base?: string; geral?: boolean }) {
   const key = useApi<{ chave: { publica: string; fingerprint: string } | null }>("/api/ops/chave");
-  const hist = useApi<{ historico: OpsEntry[] }>(`/api/projetos/${p.slug}/ops`, 8000);
+  const hist = useApi<{ historico: OpsEntry[] }>(`${base}/ops`, 8000);
   const hosts = p.ambiente?.hosts ?? [];
   const [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState<string | null>(null);
   const [tests, setTests] = useState<Record<string, { ok: boolean; saida: string }>>({});
@@ -16,13 +16,13 @@ export default function Ambiente({ p, onChange }: { p: Projeto; onChange: (p: Pr
   const [h, setH] = useState<Host>(blank);
 
   const act = async (what: string, fn: () => Promise<void>) => { setBusy(what); setErr(null); try { await fn(); } catch (e) { setErr((e as Error).message); } setBusy(null); };
-  const save = () => act("save", async () => { onChange(await api<Projeto>(`/api/projetos/${p.slug}/hosts`, h)); setH(blank); setAdding(false); });
-  const test = (n: string) => act(`t-${n}`, async () => { const r = await api<{ ok: boolean; saida: string }>(`/api/projetos/${p.slug}/hosts/${n}/testar`, {}); setTests((x) => ({ ...x, [n]: r })); hist.reload(); });
+  const save = () => act("save", async () => { onChange(await api<Projeto>(`${base}/hosts`, h)); setH(blank); setAdding(false); });
+  const test = (n: string) => act(`t-${n}`, async () => { const r = await api<{ ok: boolean; saida: string }>(`${base}/hosts/${n}/testar`, {}); setTests((x) => ({ ...x, [n]: r })); hist.reload(); });
   const pub = key.data?.chave?.publica;
 
   return (
     <div className="plan-block">
-      <h2>Ambiente <span className="muted" style={{ fontWeight: 400, fontSize: ".9rem" }}>máquinas do time de operações</span></h2>
+      {!geral && <h2>Ambiente <span className="muted" style={{ fontWeight: 400, fontSize: ".9rem" }}>máquinas do time de operações{(p.alvos ?? []).some((a) => a.origem === "geral") || (p.ambiente?.hosts ?? []).some((h) => h.origem === "geral") ? " · inclui o ambiente geral" : ""}</span></h2>}
       {err && <div className="callout"><span className="ic">!</span><span>{err}</span></div>}
 
       <details className="appearance" open={!pub}>
@@ -41,7 +41,7 @@ export default function Ambiente({ p, onChange }: { p: Projeto; onChange: (p: Pr
         )}
       </details>
 
-      <Alvos p={p} onChange={onChange} />
+      <Alvos p={p} onChange={onChange} base={base} />
 
       <b style={{ fontSize: ".92rem", display: "block", marginTop: 14 }}>Máquinas (SSH) <span className="faint" style={{ fontWeight: 400, fontSize: ".8rem" }}>onde o time diagnostica e faz manutenção; as criadas por IaC entram aqui sozinhas</span></b>
       {hosts.length === 0 && !adding && <p className="muted">Nenhuma máquina ainda. Cadastre onde estão as VMs deste projeto (rede de casa, Mac mini ou nuvem) para o time de operações cuidar.</p>}
@@ -49,12 +49,12 @@ export default function Ambiente({ p, onChange }: { p: Projeto; onChange: (p: Pr
         {hosts.map((x) => (
           <div key={x.nome} className="seg-card">
             <div className="seg-top">
-              <span className="tag mono">{x.nome}</span>
+              <span className="tag mono">{x.nome}</span>{x.origem === "geral" && !geral && <span className="tag">geral</span>}
               <span className="mono muted" style={{ fontSize: ".84rem" }}>{x.usuario}@{x.endereco}{x.porta !== 22 ? `:${x.porta}` : ""}</span>
               <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
                 <button className="btn ghost sm" disabled={!!busy || !pub} title={pub ? "" : "gere a chave primeiro"} onClick={() => test(x.nome)}>{busy === `t-${x.nome}` ? "Testando…" : "Testar conexão"}</button>
-                <button className="btn ghost sm" disabled={!!busy} onClick={() => { setH(x); setAdding(true); }}>Editar</button>
-                <button className="btn ghost sm" disabled={!!busy} onClick={() => act(`rm-${x.nome}`, async () => onChange(await api<Projeto>(`/api/projetos/${p.slug}/hosts/${x.nome}/apagar`, {})))}>Remover</button>
+                {(geral || x.origem !== "geral") && <button className="btn ghost sm" disabled={!!busy} onClick={() => { setH(x); setAdding(true); }}>Editar</button>}
+                {(geral || x.origem !== "geral") && <button className="btn ghost sm" disabled={!!busy} onClick={() => act(`rm-${x.nome}`, async () => onChange(await api<Projeto>(`${base}/hosts/${x.nome}/apagar`, {})))}>Remover</button>}
               </span>
             </div>
             {x.papel && <p>{x.papel}</p>}
