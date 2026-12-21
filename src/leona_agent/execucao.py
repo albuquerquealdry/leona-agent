@@ -401,6 +401,8 @@ def approve(slug: str, card_id: str) -> dict:
         from . import iac, ops
         if not pl.get("ok"):
             raise ValueError("o plano da infraestrutura falhou; peça um ajuste em vez de aprovar")
+        if pl.get("aplicado") is False:
+            raise ValueError("o apply deste código já falhou e falharia de novo do mesmo jeito; peça para refazer com o erro")
         if not pl.get("sem_mudanca"):
             res = iac.apply(slug, card_id)
             falhas = list(pl.get("falhas_apply") or [])

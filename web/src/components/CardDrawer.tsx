@@ -87,8 +87,10 @@ export function CardDrawer({ p, c, cat, onClose, onChange }: { p: Projeto; c: Ca
             {ex.iac && <PlanBox pl={ex.iac} />}
             {ex.status === "revisar" && (
               <div className="actions decide">
-                <button className="btn" disabled={busy || (!!ex.iac && !ex.iac.ok)} onClick={() => act(`cards/${c.id}/aprovar`)}>
-                  {ex.iac && !ex.iac.sem_mudanca ? (busy ? "Aplicando na infraestrutura…" : "Aprovar e aplicar na infraestrutura") : "Aprovar e juntar ao projeto"}</button>
+                {ex.iac?.aplicado === false
+                  ? <button className="btn" disabled={busy || !!p.execucao.rodando} onClick={() => act(`cards/${c.id}/ajustar`, { feedback: "O apply falhou (o erro vai junto). Corrija o código para o apply passar." })}>Refazer com esse erro</button>
+                  : <button className="btn" disabled={busy || (!!ex.iac && !ex.iac.ok)} onClick={() => act(`cards/${c.id}/aprovar`)}>
+                      {ex.iac && !ex.iac.sem_mudanca ? (busy ? "Aplicando na infraestrutura…" : "Aprovar e aplicar na infraestrutura") : "Aprovar e juntar ao projeto"}</button>}
                 <button className="btn ghost" disabled={busy} onClick={() => setShowFb(!showFb)}>Pedir ajuste</button>
                 <button className="btn ghost" disabled={busy} onClick={() => act(`cards/${c.id}/fila`)}>Descartar</button>
               </div>

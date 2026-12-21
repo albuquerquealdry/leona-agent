@@ -263,6 +263,9 @@ def test_apply_errors_are_kept_and_told_in_chat(ops_project, monkeypatch):
     with pytest.raises(ValueError):
         E.approve(ops_project, "C1")
     assert "vmid 101" in chat.messages(ops_project)[-1]["texto"]
+    with pytest.raises(ValueError, match="falharia de novo"):      # não reaplica o mesmo código que já falhou
+        E.approve(ops_project, "C1")
+    E._set(ops_project, "C1", iac={**E.state(ops_project)["C1"]["iac"], "aplicado": None})   # (para o resto do teste)
     st = E.state(ops_project)["C1"]["iac"]
     assert st["falhas_apply"] and "vmid 101" in st["falhas_apply"][-1]
     def stale(slug, work, args, timeout=0):          # segunda aprovação: plano velho -> replaneja SEM perder o erro
