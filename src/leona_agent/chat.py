@@ -496,3 +496,12 @@ def card_finished(slug: str, card: dict, status: str, result: str, files: list) 
     elif status == "falhou":
         post(slug, card["responsavel"], f"Não consegui terminar o {card['id']}: {_clean(result, 300)}\nQuer que eu tente de novo?",
              card=card["id"], pergunta="tentar")
+
+
+def apply_failed(slug: str, card: dict, output: str) -> None:
+    """O apply da infraestrutura falhou: o gato conta o motivo no chat (antes isso só aparecia como erro na tela)."""
+    lines = [ln for ln in output.splitlines() if ln.strip().startswith(("Error", "│ Error")) or "error" in ln.lower()]
+    why = _clean(" / ".join(lines[:4]) or output[-400:], 500)
+    post(slug, card["responsavel"], f"O apply do {card['id']} falhou e nada foi juntado ao projeto: {why}\n"
+         "Pode ter ficado recurso pela metade no alvo (o próximo plano mostra o que ele vai recriar). "
+         "Quer que eu refaça com isso em mente?", card=card["id"], pergunta="tentar")

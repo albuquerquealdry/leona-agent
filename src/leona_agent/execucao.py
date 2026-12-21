@@ -376,14 +376,21 @@ def approve(slug: str, card_id: str) -> dict:
             raise ValueError("o plano da infraestrutura falhou; peça um ajuste em vez de aprovar")
         if not pl.get("sem_mudanca"):
             res = iac.apply(slug, card_id)
+            falhas = list(pl.get("falhas_apply") or [])
             if not res["ok"] and "plan is stale" in res["texto"]:   # o state mudou desde o plano: refaz e pede de novo
                 fresh = iac.plan(slug, repo, f"card/{card_id}", card_id)
+                fresh["falhas_apply"] = falhas                      # nunca perde o erro de um apply anterior
+                if falhas:
+                    fresh["saida_apply"], fresh["aplicado"] = falhas[-1], False
                 _set(slug, card_id, iac=fresh)
                 raise ValueError("a infraestrutura mudou desde o plano, então refiz o plano. Confira o plano novo no card "
                                  "e aprove de novo (nada foi aplicado)." if fresh["ok"] else
                                  "a infraestrutura mudou desde o plano e o plano novo falhou; veja no card e peça um ajuste")
-            _set(slug, card_id, iac={**pl, "aplicado": res["ok"], "saida_apply": res["texto"][-6000:]})
             if not res["ok"]:
+                falhas.append(res["texto"][-6000:])
+            _set(slug, card_id, iac={**pl, "aplicado": res["ok"], "saida_apply": res["texto"][-6000:], "falhas_apply": falhas[-5:]})
+            if not res["ok"]:
+                _notify("apply_failed", slug, card, res["texto"])
                 raise ValueError("o apply falhou e nada foi juntado; veja a saída no card:\n" + res["texto"][-1500:])
             for h in res["hosts"]:
                 try:

@@ -97,6 +97,12 @@ def _pve_context(alvo: dict, info: dict | None) -> str:
                    "NENHUM (se precisar, baixe no código com proxmox_virtual_environment_download_file)"))
         if info.get("ids_em_uso"):
             out.append("IDs (vmid) já em uso, não reutilize: " + ", ".join(map(str, info["ids_em_uso"])))
+    out.append("Receita de VM a partir de imagem cloud (testada contra este provider; o leona NÃO tem SSH no nó do Proxmox):\n"
+               "- proxmox_virtual_environment_download_file com content_type = \"import\", datastore_id = um storage com conteúdo\n"
+               "  'import' (ex: local) e file_name terminando em .qcow2 (a imagem cloud do Ubuntu é qcow2).\n"
+               "- no disk da VM use import_from = <id do download_file> (NÃO use file_id: ele exige SSH no nó e a VM nasce sem disco).\n"
+               "- agent { enabled = false } a menos que o qemu-guest-agent seja instalado; sem ele o provider fica esperando.\n"
+               "- IP fixo por initialization.ip_config (o remote-exec conecta nesse IP).")
     if alvo.get("notas"):
         out.append(f"Notas do dono: {alvo['notas']}")
     return "\n".join(out)
@@ -116,6 +122,11 @@ def _pve_review(alvo: dict, info: dict | None, changes: list) -> list[str]:
                 out.append(f"{rc['address']} usa o template {tpl}, que não existe no Proxmox ({alvo['nome']}). "
                            f"Templates que existem: {', '.join(sorted(have)) or 'nenhum'}. Baixe no código com "
                            "proxmox_virtual_environment_download_file (content_type = \"vztmpl\") e use o id dele.")
+        for d in after.get("disk") or []:
+            fid = d.get("file_id")
+            if isinstance(fid, str) and (":iso/" in fid or ":import/" in fid):
+                out.append(f"{rc['address']} usa disk.file_id = {fid}: isso exige SSH no nó do Proxmox (o leona não tem) e a VM "
+                           "nasce sem disco. Use disk.import_from com um download_file de content_type \"import\" (.qcow2).")
     return out
 
 

@@ -235,3 +235,40 @@ def test_stale_plan_is_replanned_not_applied(ops_project, monkeypatch):
         E.approve(ops_project, "C1")
     st = E.state(ops_project)["C1"]
     assert st["status"] == "revisar" and st["iac"]["ok"] and "aplicado" not in st["iac"]
+
+
+def test_proxmox_review_flags_file_id_disk_import(ops_project):
+    alvos.save(ops_project, PVE)
+    changes = [{"address": "proxmox_virtual_environment_vm.app", "change": {"actions": ["create"],
+                "after": {"disk": [{"file_id": "local:iso/ubuntu.img", "interface": "virtio0"}]}}}]
+    probs = alvos.review_plan(ops_project, changes)
+    assert len(probs) == 1 and "import_from" in probs[0]
+    changes[0]["change"]["after"]["disk"][0] = {"import_from": "local:import/ubuntu.qcow2"}
+    assert alvos.review_plan(ops_project, changes) == []
+
+
+def test_apply_errors_are_kept_and_told_in_chat(ops_project, monkeypatch):
+    from leona_agent import chat
+    alvos.save(ops_project, PVE)
+    calls = []
+    tofu = fake_tofu(calls, apply_ok=False)
+    monkeypatch.setattr(iac, "_tofu", tofu)
+
+    def run(agent, repo, task, log):
+        (repo / "infra").mkdir(exist_ok=True)
+        (repo / "infra" / "main.tf").write_text("# vm\n")
+        return True, "ok"
+    monkeypatch.setattr(E, "run_card", run)
+    E.start(ops_project, background=False)
+    with pytest.raises(ValueError):
+        E.approve(ops_project, "C1")
+    assert "vmid 101" in chat.messages(ops_project)[-1]["texto"]
+    st = E.state(ops_project)["C1"]["iac"]
+    assert st["falhas_apply"] and "vmid 101" in st["falhas_apply"][-1]
+    def stale(slug, work, args, timeout=0):          # segunda aprovação: plano velho -> replaneja SEM perder o erro
+        return (1, "Error: Saved plan is stale") if args[0] == "apply" else tofu(slug, work, args, timeout)
+    monkeypatch.setattr(iac, "_tofu", stale)
+    with pytest.raises(ValueError, match="refiz o plano"):
+        E.approve(ops_project, "C1")
+    st = E.state(ops_project)["C1"]["iac"]
+    assert "vmid 101" in st["saida_apply"] and st["aplicado"] is False
