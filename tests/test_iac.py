@@ -361,3 +361,14 @@ def test_target_recipe_comes_from_the_skill_with_safety_net(ops_project):
     agents.save_agent(agents.validate({**agents.to_dict(a), "skills": ["proxmox-vm-e-container"]}))
     task = E.task_for(P.load(ops_project), p["cards"][0], {})
     assert "Receita do alvo" not in task and "Proxmox: VM e container" in task   # tem a skill: vai como skill nativa, sem duplicar
+
+
+def test_proxmox_review_checks_download_urls_exist(ops_project, monkeypatch):
+    alvos.save(ops_project, PVE)
+    monkeypatch.setattr(alvos, "_url_status", lambda url: 404 if url.endswith(".qcow2") else 200)
+    ch = [{"address": "proxmox_virtual_environment_download_file.img", "type": "proxmox_virtual_environment_download_file",
+           "change": {"actions": ["create"], "after": {"url": "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.qcow2"}}}]
+    probs = alvos.review_plan(ops_project, ch)
+    assert len(probs) == 1 and "404" in probs[0] and ".img" in probs[0]
+    ch[0]["change"]["after"]["url"] = "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
+    assert alvos.review_plan(ops_project, ch) == []

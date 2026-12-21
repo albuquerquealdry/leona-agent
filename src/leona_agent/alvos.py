@@ -104,6 +104,18 @@ def _pve_context(alvo: dict, info: dict | None) -> str:
     return "\n".join(out)
 
 
+def _url_status(url: str) -> int | None:
+    """Status HTTP do endereço (HEAD, seguindo redirecionamento). None se não deu para saber (rede): não barra o plano."""
+    try:
+        r = requests.head(url, allow_redirects=True, timeout=10)
+        if r.status_code == 405:                     # servidor que não aceita HEAD
+            r = requests.get(url, stream=True, timeout=10)
+            r.close()
+        return r.status_code
+    except requests.RequestException:
+        return None
+
+
 def _pve_review(alvo: dict, info: dict | None, changes: list) -> list[str]:
     """Arquivos (template/imagem) citados literalmente no plano precisam existir no Proxmox, senão o apply falha."""
     if info is None:
@@ -118,6 +130,13 @@ def _pve_review(alvo: dict, info: dict | None, changes: list) -> list[str]:
                 out.append(f"{rc['address']} usa o template {tpl}, que não existe no Proxmox ({alvo['nome']}). "
                            f"Templates que existem: {', '.join(sorted(have)) or 'nenhum'}. Baixe no código com "
                            "proxmox_virtual_environment_download_file (content_type = \"vztmpl\") e use o id dele.")
+        if rc.get("type") in ("proxmox_virtual_environment_download_file", "proxmox_download_file"):
+            url = after.get("url")
+            if isinstance(url, str) and url.startswith("http"):
+                code = _url_status(url)
+                if code and code >= 400:
+                    out.append(f"{rc['address']} vai baixar {url}, mas esse endereço responde {code}: o apply falharia no meio "
+                               "(depois de já ter apagado o que o plano apaga). Corrija a URL (imagem cloud do Ubuntu termina em .img).")
         if rc.get("type") == "proxmox_virtual_environment_container":
             feats = [k for f in after.get("features") or [] for k, v in f.items() if v is True]
             if not after.get("unprivileged") and feats:

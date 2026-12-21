@@ -9,7 +9,11 @@ Aprendido na prática neste leona (Proxmox VE 9, provider bpg/proxmox 0.127.0, a
 ## VM a partir de imagem cloud (Ubuntu)
 1. Baixe a imagem com `proxmox_virtual_environment_download_file`:
    - `content_type = "import"` e `datastore_id` = um storage que aceita conteúdo "import" (ex: `local`)
-   - `file_name` terminando em `.qcow2` (a imagem cloud do Ubuntu é qcow2; ex: noble-server-cloudimg-amd64.img salvo como .qcow2)
+   - `url` = o endereço REAL publicado, que termina em `.img`:
+     `https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img` (a URL com `.qcow2` NÃO existe: 404)
+   - `file_name` = como salvar no Proxmox, terminando em `.qcow2` (ex: `ubuntu-24.04-cloudimg.qcow2`). Só o nome muda,
+     o arquivo é o mesmo (a imagem cloud do Ubuntu já é qcow2 por dentro).
+   - O recurso foi renomeado para `proxmox_download_file` (o nome antigo ainda funciona na 0.127, com aviso de deprecated).
 2. No `disk` da VM use `import_from = proxmox_virtual_environment_download_file.<nome>.id`.
    - NUNCA `file_id` para isso: ele precisa de SSH no nó do Proxmox; a API cria a VM sem disco de boot e o apply falha.
 3. `agent { enabled = false }`, a menos que você instale o qemu-guest-agent (a imagem cloud não vem com ele e o provider fica esperando).
