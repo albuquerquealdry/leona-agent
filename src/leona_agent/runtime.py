@@ -206,7 +206,8 @@ def finalizar(s: CardState) -> CardState:
         pl = s.get("plano")
         if pl:
             E._set(s["slug"], s["card"], iac=pl)
-            msg += ("\n\nPlano da infraestrutura: " + E._plan_line(pl)) if pl["ok"] else "\n\nO plano da infraestrutura FALHOU (veja no card)."
+            msg += ("\n\nPlano da infraestrutura: " + E._plan_line(pl)) if pl["ok"] or alvo_inacessivel(pl.get("texto", "")) \
+                else "\n\nO plano da infraestrutura FALHOU (veja no card)."
         E.remove_worktree(repo, s["slug"], s["card"])   # a branch fica para revisão; a pasta do card não é mais precisa
         E._finish(s["slug"], s["card"], "revisar", msg, files, cost)
     return {}
@@ -220,8 +221,21 @@ def _depois_commit(s: CardState) -> str:
     return "planejar" if iac.touches_iac([f["arquivo"] for f in s["arquivos"]]) and alvos.alvos(p) else "finalizar"
 
 
+REDE = ("ConnectTimeout", "não alcancei", "i/o timeout", "no route to host", "connection refused", "Connection reset",
+        "dial tcp", "context deadline exceeded", "Temporary failure in name resolution")
+
+
+def alvo_inacessivel(texto: str) -> bool:
+    """O plano falhou porque a infraestrutura não respondeu (rede), não por erro no código: não adianta o gato corrigir."""
+    t = (texto or "").lower()
+    return any(k.lower() in t for k in REDE)
+
+
 def _depois_plano(s: CardState) -> str:
-    return "corrigir" if not s["plano"]["ok"] and s.get("correcoes", 0) < 1 else "finalizar"
+    pl = s["plano"]
+    if pl["ok"] or s.get("correcoes", 0) >= 1 or alvo_inacessivel(pl.get("texto", "")):
+        return "finalizar"
+    return "corrigir"
 
 
 def build():

@@ -297,3 +297,20 @@ def test_approvals_are_recorded_and_apply_goes_to_the_worker(ops_project, monkey
     runtime.build_apply().compile().invoke({"slug": ops_project, "card": "C1"})   # o que o worker faz
     assert E.state(ops_project)["C1"]["status"] == "feito"
     assert aprovacoes.historico(ops_project)[0]["status"] == "consumido"
+
+
+def test_unreachable_target_is_not_sent_back_to_the_cat(ops_project, monkeypatch):
+    from leona_agent import chat
+    alvos.save(ops_project, PVE)
+    monkeypatch.setattr(iac, "plan", lambda *a: {"ok": False, "texto": "não alcancei https://10.0.0.50:8006 (ConnectTimeout)", "mudancas": {}, "destroi": False})
+    tasks = []
+
+    def run(agent, repo, task, log):
+        tasks.append(task)
+        (repo / "infra").mkdir(exist_ok=True)
+        (repo / "infra" / "main.tf").write_text("# vm\n")
+        return True, "ok"
+    monkeypatch.setattr(E, "run_card", run)
+    E.start(ops_project, background=False)
+    assert len(tasks) == 1                                           # não gastou uma correção com erro de rede
+    assert "não consegui falar com a infraestrutura" in chat.messages(ops_project)[-1]["texto"]

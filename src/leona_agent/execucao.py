@@ -358,6 +358,9 @@ def fix_task(p: dict, card: dict, error: str) -> str:
 
 
 def _plan_line(pl: dict) -> str:
+    from .runtime import alvo_inacessivel
+    if not pl.get("ok") and alvo_inacessivel(pl.get("texto", "")):
+        return "não consegui falar com o alvo (rede): o código não foi testado. Confira a conexão com a infraestrutura e peça para rodar de novo."
     if pl.get("sem_mudanca"):
         return "nada muda."
     m = pl.get("mudancas") or {}

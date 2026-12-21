@@ -483,6 +483,10 @@ def card_finished(slug: str, card: dict, status: str, result: str, files: list) 
             post(slug, card["responsavel"], f"Terminei o {card['id']}: {card['titulo']}. {body}\nPlano da infraestrutura: {what}.{warn}\n"
                  "Nada foi aplicado ainda. Confere o plano no card e, se estiver certo, me diz \"aprova\" que eu aplico.",
                  card=card["id"], pergunta="validar")
+        elif __import__("leona_agent.runtime", fromlist=["x"]).alvo_inacessivel(pl.get("texto", "")):
+            post(slug, card["responsavel"], f"Escrevi o {card['id']}, mas não consegui falar com a infraestrutura para rodar o plano "
+                 f"(rede: {_clean(pl.get('texto', ''), 160)}). O código não foi testado. Quando a conexão voltar, me pede para "
+                 "rodar de novo.", card=card["id"], pergunta="tentar")
         else:
             err = _clean(pl.get("texto", ""), 500)
             post(slug, card["responsavel"], f"Escrevi o {card['id']}, mas o plano da infraestrutura falhou mesmo depois de eu tentar "
