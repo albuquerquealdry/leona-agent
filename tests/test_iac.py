@@ -372,3 +372,14 @@ def test_proxmox_review_checks_download_urls_exist(ops_project, monkeypatch):
     assert len(probs) == 1 and "404" in probs[0] and ".img" in probs[0]
     ch[0]["change"]["after"]["url"] = "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
     assert alvos.review_plan(ops_project, ch) == []
+
+
+def test_proxmox_review_flags_hostname_drift(ops_project):
+    alvos.save(ops_project, PVE)
+    ch = [{"address": "proxmox_virtual_environment_container.grafana", "type": "proxmox_virtual_environment_container",
+           "change": {"actions": ["update"], "before": {"initialization": [{"hostname": "CT110"}]},
+                      "after": {"unprivileged": True, "initialization": [{"hostname": None}]}}}]
+    probs = alvos.review_plan(ops_project, ch)
+    assert len(probs) == 1 and "CT110" in probs[0] and "hostname" in probs[0]
+    ch[0]["change"]["after"]["initialization"] = [{"hostname": "grafana"}]
+    assert alvos.review_plan(ops_project, ch) == []

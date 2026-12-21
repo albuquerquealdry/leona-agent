@@ -31,5 +31,15 @@ Aprendido na prática neste leona (Proxmox VE 9, provider bpg/proxmox 0.127.0, a
 6. No container o argumento é `start_on_boot` (não `on_boot`).
 
 ## Sempre
+- Defina `initialization { hostname = "nome-valido" }` (letras minúsculas, números e hífen; ex: `grafana`). Sem isso o
+  Proxmox põe um sozinho ("CT110") e qualquer mudança futura no recurso tenta apagar o hostname: a API recusa (400).
 - vmid livre (a lista de IDs em uso vem no contexto) e IP dentro da faixa que o dono deixou nas notas do alvo.
+
+## Mudar algo DENTRO de uma máquina que já existe
+- `provisioner "remote-exec"` dentro do recurso da VM/container SÓ roda quando a máquina é criada. Mudar os comandos dele
+  depois não faz nada na máquina que já existe.
+- Para configurar/atualizar o que roda dentro dela por IaC, use um recurso à parte:
+  `resource "terraform_data" "grafana_config" { triggers_replace = [<o que muda, ex: a versão ou o comando>] ... }` com o
+  `provisioner "remote-exec"` e a `connection` nele. Quando o gatilho muda, ele roda de novo.
+- Se for manutenção (reiniciar, olhar logs), não é IaC: faça pelo chat com rodar_comando.
 - Se o dono pediu "máquina"/VM, é VM; container só se ele pedir container.

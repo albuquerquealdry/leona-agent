@@ -137,6 +137,14 @@ def _pve_review(alvo: dict, info: dict | None, changes: list) -> list[str]:
                 if code and code >= 400:
                     out.append(f"{rc['address']} vai baixar {url}, mas esse endereço responde {code}: o apply falharia no meio "
                                "(depois de já ter apagado o que o plano apaga). Corrija a URL (imagem cloud do Ubuntu termina em .img).")
+        if rc.get("type") in ("proxmox_virtual_environment_container", "proxmox_virtual_environment_vm") \
+                and "update" in ((rc.get("change") or {}).get("actions") or []):
+            before = (rc.get("change") or {}).get("before") or {}
+            h_before = next((i.get("hostname") for i in before.get("initialization") or [] if i.get("hostname")), None)
+            h_after = next((i.get("hostname") for i in after.get("initialization") or [] if i.get("hostname")), None)
+            if h_before and not h_after:
+                out.append(f"{rc['address']} vai apagar o hostname ({h_before!r} -> vazio): o Proxmox recusa (400). O código "
+                           f"precisa definir initialization {{ hostname = \"...\" }} (ex: o nome atual ou um nome válido).")
         if rc.get("type") == "proxmox_virtual_environment_container":
             feats = [k for f in after.get("features") or [] for k, v in f.items() if v is True]
             if not after.get("unprivileged") and feats:
