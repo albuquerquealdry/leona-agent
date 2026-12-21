@@ -246,6 +246,8 @@ def make_handler(port: int):
                 return self._run(ready)
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/executar", route):
                 return self._run(lambda: execucao.start(m[1], body.get("card") or None))
+            if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/cards/(C\d+)/replanejar", route):
+                return self._run(lambda: (execucao.replan(m[1], m[2], background=True), project_view(projetos.load(m[1])))[1])
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/cards/(C\d+)/(aprovar|ajustar|fila)", route):
                 def act():
                     if m[3] == "aprovar":

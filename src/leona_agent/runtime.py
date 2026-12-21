@@ -27,7 +27,8 @@ from .agents import load_agent
 
 PASSOS = {"executar": "o gato está trabalhando no OpenHands", "commitar": "guardando o que ele fez (git)",
           "planejar": "rodando o plano da infraestrutura", "corrigir": "o gato está corrigindo o plano",
-          "finalizar": "fechando o card", "aplicar": "aplicando na infraestrutura", "juntar": "juntando o código na main"}
+          "finalizar": "fechando o card", "aplicar": "aplicando na infraestrutura", "juntar": "juntando o código na main",
+          "replanejar": "rodando o plano de novo"}
 
 
 def db_url(dbname: str = "leona") -> str:
@@ -46,7 +47,7 @@ create table if not exists runs (
   passo text not null default '', worker text not null default '', erro text not null default '',
   criado timestamptz not null default now(), atualizado timestamptz not null default now());
 create unique index if not exists runs_um_ativo_por_projeto on runs (slug) where status in ('pendente', 'rodando');
-alter table runs add column if not exists tipo text not null default 'card';   -- card | aplicar
+alter table runs add column if not exists tipo text not null default 'card';   -- card | aplicar | replanejar
 """
 
 
@@ -322,7 +323,10 @@ def _invoke(graph, entrada, slug: str, card: str, tentativa: int) -> None:
 def _run_one(graphs: dict, run: tuple, resume: bool) -> None:
     run_id, slug, card, tentativa, tipo = run
     try:
-        if tipo == "aplicar":
+        if tipo == "replanejar":
+            _set_run(run_id, passo="replanejar")
+            E.replan(slug, card)
+        elif tipo == "aplicar":
             entrada = None if resume else {"slug": slug, "card": card, "run_id": run_id}
             cfg = {"configurable": {"thread_id": f"{slug}:{card}:{tentativa}:aplicar:{run_id}"}}
             graphs["aplicar"].invoke(entrada, cfg, durability="sync")

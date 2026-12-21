@@ -92,6 +92,7 @@ export function CardDrawer({ p, c, cat, onClose, onChange }: { p: Projeto; c: Ca
                   ? <button className="btn" disabled={busy || !!p.execucao.rodando} onClick={() => act(`cards/${c.id}/ajustar`, { feedback: "O apply falhou (o erro vai junto). Corrija o código para o apply passar." })}>Refazer com esse erro</button>
                   : <button className="btn" disabled={busy || (!!ex.iac && !ex.iac.ok) || p.execucao.rodando === c.id} onClick={() => act(`cards/${c.id}/aprovar`)}>
                       {p.execucao.rodando === c.id ? "Aplicando na infraestrutura…" : ex.iac && !ex.iac.sem_mudanca ? "Aprovar e aplicar na infraestrutura" : "Aprovar e juntar ao projeto"}</button>}
+                {ex.iac && !ex.iac.ok && <button className="btn ghost" disabled={busy || !!p.execucao.rodando} title="roda o plano sobre o código que já está na branch (rede ou trava falharam, não o código)" onClick={() => act(`cards/${c.id}/replanejar`)}>Rodar o plano de novo</button>}
                 <button className="btn ghost" disabled={busy} onClick={() => setShowFb(!showFb)}>Pedir ajuste</button>
                 <button className="btn ghost" disabled={busy} onClick={() => act(`cards/${c.id}/fila`)}>Descartar</button>
               </div>

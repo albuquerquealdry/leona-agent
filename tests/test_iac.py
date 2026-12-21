@@ -314,3 +314,23 @@ def test_unreachable_target_is_not_sent_back_to_the_cat(ops_project, monkeypatch
     E.start(ops_project, background=False)
     assert len(tasks) == 1                                           # não gastou uma correção com erro de rede
     assert "não consegui falar com a infraestrutura" in chat.messages(ops_project)[-1]["texto"]
+
+
+def test_replan_reuses_the_branch_without_rerunning_the_cat(ops_project, monkeypatch):
+    alvos.save(ops_project, PVE)
+    plans = iter([{"ok": False, "texto": "Error acquiring the state lock", "mudancas": {}, "destroi": False},
+                  {"ok": False, "texto": "Error acquiring the state lock", "mudancas": {}, "destroi": False},
+                  {"ok": True, "texto": "Plan: 2 to add", "mudancas": {"criar": ["a", "b"]}, "destroi": False}])
+    monkeypatch.setattr(iac, "plan", lambda *a: next(plans))
+    runs = []
+
+    def run(agent, repo, task, log):
+        runs.append(1)
+        (repo / "infra").mkdir(exist_ok=True)
+        (repo / "infra" / "main.tf").write_text(f"# {len(runs)}\n")
+        return True, "ok"
+    monkeypatch.setattr(E, "run_card", run)
+    E.start(ops_project, background=False)
+    n = len(runs)
+    v = E.replan(ops_project, "C1")
+    assert len(runs) == n and v["cards"]["C1"]["iac"]["ok"] and v["cards"]["C1"]["iac"]["mudancas"]["criar"] == ["a", "b"]

@@ -458,6 +458,30 @@ def apply_phase(slug: str, card_id: str) -> None:
     iac.drop(slug, card_id)
 
 
+def replan(slug: str, card_id: str, *, background: bool = False) -> dict:
+    """Roda o plano de novo sobre o código que já está na branch do card (sem refazer o card no OpenHands).
+    Útil quando o plano falhou por motivo de fora do código: rede, trava do state, alvo fora do ar."""
+    card_id = card_id_of(card_id)
+    _card_in(slug, card_id, "revisar")
+    s = state(slug).get(card_id, {})
+    if not s.get("iac"):
+        raise ValueError(f"o {card_id} não é um card de infraestrutura")
+    if background:
+        from . import runtime
+        runtime.enqueue(slug, card_id, int(s.get("tentativa") or 1), tipo="replanejar")
+        return view(projetos.load(slug))
+    from . import ferramentas
+    prev = s["iac"]
+    pl = ferramentas.call("iac_plano", projeto=slug, card=card_id, ref=f"card/{card_id}")
+    if prev.get("falhas_apply"):
+        pl["falhas_apply"] = prev["falhas_apply"]
+    _set(slug, card_id, iac=pl)
+    card = next(c for c in projetos.load(slug)["cards"] if c["id"] == card_id)
+    _notify("card_finished", slug, card, "revisar", f"Rodei o plano de novo.\n\nPlano da infraestrutura: {_plan_line(pl)}",
+            s.get("arquivos") or [])
+    return view(projetos.load(slug))
+
+
 def merge_phase(slug: str, card_id: str) -> None:
     p = projetos.load(slug)
     card = next(c for c in p["cards"] if c["id"] == card_id)
