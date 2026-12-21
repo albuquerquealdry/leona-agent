@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
 
-from . import agents, alvos, aprovacoes, apps, catalogo, chat, execucao, keys, ops, planner, projetos, provedores, skills
+from . import agents, alvos, aprovacoes, apps, catalogo, ferramentas, chat, execucao, keys, ops, planner, projetos, provedores, skills
 from .config import GATEWAY_KEY, GATEWAY_URL, ROOT
 
 WEB = ROOT / "web" / "out"   # gerado por `npm run build` em web/ (Next.js, export estático)
@@ -115,6 +115,10 @@ def make_handler(port: int):
                 self._send(503, {"erro": str(e)})
             except requests.RequestException:
                 self._send(502, {"erro": GATEWAY_DOWN})
+            except ferramentas.Indisponivel as e:
+                self._send(503, {"erro": str(e)})
+            except RuntimeError as e:      # erro devolvido por uma ferramenta (mensagem já é para gente)
+                self._send(400, {"erro": str(e)})
             except Exception as e:  # noqa: BLE001
                 self._send(500, {"erro": f"{type(e).__name__}: {e}"})
 
@@ -184,13 +188,13 @@ def make_handler(port: int):
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/alvos/([a-z0-9-]+)/apagar", route):
                 return self._run(lambda: (alvos.remove(m[1], m[2]), project_view(projetos.load(m[1])))[1])
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/alvos/([a-z0-9-]+)/testar", route):
-                return self._run(lambda: alvos.test(m[1], m[2]))
+                return self._run(lambda: ferramentas.call("testar_alvo", projeto=m[1], alvo=m[2]))
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/hosts", route):
                 return self._run(lambda: (ops.save_host(m[1], body), project_view(projetos.load(m[1])))[1])
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/hosts/([a-z0-9-]+)/apagar", route):
                 return self._run(lambda: (ops.remove_host(m[1], m[2]), project_view(projetos.load(m[1])))[1])
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/hosts/([a-z0-9-]+)/testar", route):
-                return self._run(lambda: ops.test_host(m[1], m[2]))
+                return self._run(lambda: ferramentas.call("testar_conexao", projeto=m[1], maquina=m[2]))
             if route == "/api/provedores/modelos":
                 def add():
                     r = provedores.add(body)

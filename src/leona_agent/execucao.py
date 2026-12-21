@@ -428,10 +428,11 @@ def apply_phase(slug: str, card_id: str) -> None:
     card = next(c for c in p["cards"] if c["id"] == card_id)
     repo = repo_of(p)
     pl = state(slug).get(card_id, {}).get("iac") or {}
-    res = iac.apply(slug, card_id)
+    from . import ferramentas
+    res = ferramentas.call("iac_aplicar", projeto=slug, card=card_id)     # o apply roda no servidor de ferramentas
     falhas = list(pl.get("falhas_apply") or [])
     if not res["ok"] and "plan is stale" in res["texto"]:   # o state mudou desde o plano: refaz e pede de novo
-        fresh = iac.plan(slug, repo, f"card/{card_id}", card_id)
+        fresh = ferramentas.call("iac_plano", projeto=slug, card=card_id, ref=f"card/{card_id}")
         fresh["falhas_apply"] = falhas                      # nunca perde o erro de um apply anterior
         if falhas:
             fresh["saida_apply"], fresh["aplicado"] = falhas[-1], False

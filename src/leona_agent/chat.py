@@ -15,7 +15,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-from . import apps, execucao, llm, openhands, ops, planner, projetos, skills
+from . import apps, execucao, ferramentas, llm, openhands, ops, planner, projetos, skills
 from .agents import OPS, Agent, list_agents
 from .config import DATA_DIR
 
@@ -372,7 +372,8 @@ def make_call_tool(slug: str, agent: Agent, owner_text: str, log: list):
             elif name == "rodar_comando":
                 if agent.especialidade not in OPS:
                     raise ValueError("só o time de operações mexe nas máquinas")
-                r = ops.execute(slug, agent.name, args["maquina"], args["comando"], owner_ok=bool(OK.search(owner_text)))
+                r = ferramentas.call("rodar_comando", projeto=slug, gato=agent.name, maquina=args["maquina"],
+                                     comando=args["comando"], dono_ok=bool(OK.search(owner_text)))
             elif name == "criar_card_iac":
                 if agent.especialidade not in OPS:
                     raise ValueError("só o time de operações cria card de infraestrutura")
@@ -381,18 +382,17 @@ def make_call_tool(slug: str, agent: Agent, owner_text: str, log: list):
             elif name == "testar_alvo":
                 if agent.especialidade not in OPS:
                     raise ValueError("só o time de operações mexe nos alvos")
-                from . import alvos as _alvos
-                t = _alvos.test(slug, args["alvo"])
+                t = ferramentas.call("testar_alvo", projeto=slug, alvo=args["alvo"])
                 r = f"conectei: {t.get('versao')}; templates: {', '.join(t.get('templates') or []) or 'nenhum'}; IDs em uso: {t.get('ids_em_uso')}" \
                     + (f"; AVISO: {t['aviso']}" if t.get("aviso") else "")
             elif name == "implantar":
                 if agent.especialidade not in OPS:
                     raise ValueError("só o time de operações implanta")
-                r = ops.deploy(slug, agent.name, args["maquina"], owner_ok=bool(OK.search(owner_text)))
+                r = ferramentas.call("implantar", projeto=slug, gato=agent.name, maquina=args["maquina"], dono_ok=bool(OK.search(owner_text)))
             elif name == "testar_conexao":
                 if agent.especialidade not in OPS:
                     raise ValueError("só o time de operações mexe nas máquinas")
-                t = ops.test_host(slug, args["maquina"])
+                t = ferramentas.call("testar_conexao", projeto=slug, maquina=args["maquina"])
                 r = (f"conectei: {t['saida'].strip()[:400]}" if t["ok"] else f"ERRO: não consegui entrar ({t['codigo']}): {t['saida'][-600:]}")
             elif name == "executar":
                 v = execucao.start(slug, args.get("card"))

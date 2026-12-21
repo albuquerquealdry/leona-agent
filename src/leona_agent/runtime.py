@@ -174,9 +174,8 @@ def commitar(s: CardState) -> CardState:
 
 def planejar(s: CardState) -> CardState:
     _passo(s, "planejar")
-    from . import iac
-    p, _, _, repo = _ctx(s)
-    pl = iac.plan(s["slug"], repo, f"card/{s['card']}", s["card"])
+    from . import ferramentas
+    pl = ferramentas.call("iac_plano", projeto=s["slug"], card=s["card"], ref=f"card/{s['card']}")   # segredos só no mcp-ops
     if (s.get("plano") or {}).get("correcao"):     # o plano depois da correção carrega o que o gato disse ao corrigir
         pl["correcao"] = s["plano"]["correcao"]
     return {"plano": pl}
