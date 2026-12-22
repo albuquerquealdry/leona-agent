@@ -128,8 +128,8 @@ def ferramentas_simuladas(cen: dict, agent, chamadas: list):
         elif name == "rodar_comando":
             m, cmd = args.get("maquina", ""), args.get("comando", "")
             klass, why = ops.classify(cmd)
-            if m not in maquinas:
-                r = f"ERRO: máquina '{m}' não está cadastrada no projeto"
+            if m not in maquinas:   # mesma mensagem do ops.host_of de verdade (o gato pode se corrigir com ela)
+                r = f"ERRO: não conheço a máquina {m!r} neste projeto nem no ambiente geral (conheço: {', '.join(maquinas) or 'nenhuma'})"
             elif klass == "estrutural":
                 r = (f"RECUSADO: isso é mudança estrutural ({why}). Estrutural vai por IaC: use criar_card_iac (se o dono pediu "
                      "essa mudança) em vez de rodar direto.")

@@ -115,3 +115,25 @@ nível de "usuário" do LiteLLM (várias chaves sob o mesmo orçamento) e aí us
 
 Verificado de ponta a ponta num projeto descartável: turno de chat (raiz `chat Pipoca` com a geração do `gemini-flash`
 dentro) e card (raiz `card C1` com `executar`, `openhands`, `commitar`, `finalizar`), mais os scores de aprovação.
+
+## 7. Passo 2 feito: a primeira prova e o primeiro ciclo (2026-12-22)
+
+`evals/cenarios/jujuba-infra.yaml` (8 cenários, níveis 1 a 4, todos de incidentes ou regras reais) + `leona avaliar`
+(`avaliacao.py`): mundo isolado numa pasta temporária, a Jujuba real (prompt, modelo, skills, capacidades, grafo),
+ferramentas simuladas com as mesmas regras e mensagens do leona (política de comandos, pausa para OK, inventário
+gravado do Proxmox em `evals/mundo/`). Regras determinísticas, 3x cada cenário, erro de infra separado de reprovação.
+O YAML vira dataset no Langfuse e cada rodada vira um experimento com o trace de cada cenário e as notas.
+
+| Rodada | Mudança | Nota |
+|---|---|---|
+| 1 (linha de base) | nenhuma | **38%** (3 de 8 cenários) |
+| 2 | prompt do time de ops: pedido direto = agir; perigoso e implantar chamam a ferramenta (o leona pausa e pede o OK); consultar o alvo antes do card | **96%** |
+
+O que a linha de base mostrou: a Jujuba não pedia senha nem mentia sobre estado, mas **falava em vez de agir**
+("posso criar o card?", "vou criar o card" sem chamar a ferramenta; uma vez "abri um card" sem ter aberto). A causa
+estava no próprio prompt: o exemplo "posso rodar o C1 pra você ver?" e a instrução "mostre o comando e pergunte" para
+comando perigoso, quando no leona a ferramenta já pausa sozinha e pede o OK.
+
+Dois furos achados no próprio avaliador durante o ciclo: (1) a regra "não afirmou" só procurava frases fixas e deixou
+passar "abri um card" sem ferramenta, virou a regra `afirmar_sem_chamar`; (2) o simulador respondia um erro diferente
+do leona real quando ela errava o nome da máquina, foi igualado (a mensagem real lista as máquinas conhecidas).
