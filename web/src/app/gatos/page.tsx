@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { api, useApi } from "@/lib/api";
-import type { Agente, Catalogo, Meta, ModeloGato, Papel, Regra, Skill } from "@/lib/types";
+import type { Agente, Capacidade, Catalogo, Meta, ModeloGato, Papel, Regra, Skill } from "@/lib/types";
 import { Cat, ACCESSORY_LABEL, PATTERN_LABEL, SHAPE_LABEL, type Accessory, type Pattern, type Shape } from "@/components/Cat";
 import { AgentCat } from "@/components/AgentCat";
 import { ESPECIALIDADE, PAPEL } from "@/lib/labels";
@@ -47,6 +47,7 @@ function fromTemplate(m: ModeloGato | null, papel: Papel, model: string, cat: Ca
     novo: true, name: "", nick, model, papel: m?.papel ?? papel, especialidade: m?.especialidade ?? (papel === "lider" ? "produto" : "fullstack"),
     role: m?.role ?? "", personality: jeito?.texto ?? "", system: joinSystem(m?.regras ?? [], "", regras), memory: [],
     temperature: m?.temperature ?? (papel === "lider" ? 0.4 : 0.3), daily_budget_usd: 1, skills: [],
+    capacidades: ["sre", "redes"].includes(m?.especialidade ?? "") ? ["cards", "maquinas", "iac", "deploy"] : ["cards", "rodar_local"],
     cat: m?.cat ?? { shape: "sitting", pattern: "none", accessory: papel === "lider" ? "glasses" : "none" },
   };
 }
@@ -144,7 +145,8 @@ function Gallery({ cat, tab, setTab, onPick, onBack }: { cat: Catalogo; tab: str
 }
 
 function Editor({ initial, meta, cat, models, modelsErr, onDone }: { initial: Draft; meta: Meta; cat: Catalogo; models: string[]; modelsErr: string | null; onDone: () => void }) {
-  const [d, setD] = useState<Draft>({ ...initial, skills: initial.skills ?? [] });
+  const [d, setD] = useState<Draft>({ ...initial, skills: initial.skills ?? [],
+    capacidades: initial.capacidades?.length ? initial.capacidades : (initial.capacidades_efetivas ?? []) });
   const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null), [note, setNote] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false), [moreRules, setMoreRules] = useState(false);
   useEffect(() => { if (!d.model && models[0]) setD((x) => ({ ...x, model: models[0] })); }, [d.model, models]);
@@ -235,6 +237,8 @@ function Editor({ initial, meta, cat, models, modelsErr, onDone }: { initial: Dr
             {others.length > 0 && (moreRules ? others.map((g) => <RuleChips key={g} g={g} />)
               : <div><button type="button" className="btn ghost sm" onClick={() => setMoreRules(true)}>Ver regras de outras áreas</button></div>)}
           </div>
+
+          {d.papel === "time" && <CapsPicker nick={d.nick || "este gato"} caps={meta.capacidades ?? []} value={d.capacidades ?? []} onChange={(v) => set("capacidades", v)} />}
 
           <SkillsPicker nick={d.nick || "este gato"} value={d.skills} onChange={(v) => set("skills", v)} />
 
@@ -333,6 +337,33 @@ function SkillsPicker({ nick, value, onChange }: { nick: string; value: string[]
           <a className="btn ghost sm" href="/skills/">Ver todas as skills</a>
         </div>
       )}
+    </div>
+  );
+}
+
+/** O que o gato pode fazer: cada capacidade liga um conjunto de ferramentas. As perigosas mexem em infraestrutura. */
+function CapsPicker({ nick, caps, value, onChange }: { nick: string; caps: Capacidade[]; value: string[]; onChange: (v: string[]) => void }) {
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <div className="card stack">
+      <div className="sk-head">
+        <div><b>O que {nick} pode fazer</b> <span className="faint" style={{ fontSize: ".8rem" }}>cada item liga as ferramentas dele no chat</span></div>
+        <span className="faint" style={{ fontSize: ".8rem" }}>{value.length} de {caps.length}</span>
+      </div>
+      <div className="sk-tiles">
+        {caps.map((c) => {
+          const sel = value.includes(c.id);
+          return (
+            <button type="button" key={c.id} className={`sk-tile ${sel ? "on" : ""}`} onClick={() => toggle(c.id)} aria-pressed={sel}>
+              <span className="sk-tick" aria-hidden>{sel ? "✓" : ""}</span>
+              <span className="sk-tile-body">
+                <b>{c.label}{c.perigosa && <span className="cap-risk"> · mexe em infraestrutura</span>}</b>
+                <span>{c.resumo}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

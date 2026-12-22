@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
 
-from . import agents, alvos, ambiente, aprovacoes, apps, catalogo, ferramentas, chat, execucao, keys, ops, planner, projetos, provedores, skills
+from . import agents, alvos, ambiente, aprovacoes, apps, capacidades, catalogo, ferramentas, chat, execucao, keys, ops, planner, projetos, provedores, skills
 from .config import GATEWAY_KEY, GATEWAY_URL, ROOT
 
 WEB = ROOT / "web" / "out"   # gerado por `npm run build` em web/ (Next.js, export estático)
@@ -26,6 +26,7 @@ def models() -> list[str]:
 
 def meta() -> dict:
     return {"papeis": list(agents.PAPEIS), "especialidades": list(agents.ESPECIALIDADES), "etapas": list(projetos.ETAPAS),
+            "capacidades": capacidades.view(),
             "cat": {"shapes": list(agents.CAT_SHAPES), "patterns": list(agents.CAT_PATTERNS), "accessories": list(agents.CAT_ACCESSORIES)}}
 
 
@@ -156,9 +157,9 @@ def make_handler(port: int):
             if m := re.fullmatch(r"/api/provedores/([a-z0-9-]+)/catalogo", route):
                 return self._run(lambda: provedores.catalog(m[1], "todos" not in self.path))
             if route == "/api/agentes":
-                return self._run(lambda: [agents.to_dict(a) for a in agents.list_agents()])
+                return self._run(lambda: [{**agents.to_dict(a), "capacidades_efetivas": capacidades.of(a)} for a in agents.list_agents()])
             if m := re.fullmatch(r"/api/agentes/([a-z0-9-]+)", route):
-                return self._run(lambda: agents.to_dict(agents.load_agent(m[1])))
+                return self._run(lambda: (lambda a: {**agents.to_dict(a), "capacidades_efetivas": capacidades.of(a)})(agents.load_agent(m[1])))
             if route == "/api/projetos":
                 return self._run(projetos.list_all)
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)", route):

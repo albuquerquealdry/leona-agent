@@ -28,6 +28,7 @@ class Reply:
     cost_usd: float
     tokens_in: int
     tokens_out: int
+    pendente: dict | None = None      # turno pausado esperando o OK do dono (thread + o que foi pedido)
 
 
 def _client_for(agent: Agent) -> OpenAI:
@@ -76,32 +77,6 @@ def _create(agent: Agent, **kwargs):
 
 def chat(agent: Agent, system: str, messages: list[dict], *, tools: list, call_tool, session: str,
          max_turns: int = 12) -> Reply:
-    """Laço de ferramentas: o modelo pede ferramentas, `call_tool(nome, args)` executa, repete até ele responder em texto."""
-    msgs = [{"role": "system", "content": system}, *messages]
-    cost, tin, tout = 0.0, 0, 0
-    for turn in range(max_turns):
-        if cost >= agent.budget_usd:
-            raise BudgetExceeded(f"{agent.display} passou do teto desta mensagem (US$ {cost:.4f} / {agent.budget_usd})")
-        raw = _create(
-            agent, model=agent.model, temperature=agent.temperature, max_tokens=agent.max_tokens,
-            messages=msgs, tools=tools or None,
-            extra_body={"metadata": {"session_id": session, "trace_name": f"leona {session}",
-                                     "generation_name": f"{agent.name}#{turn}",
-                                     "tags": [f"agent:{agent.name}", f"session:{session}"]}},
-        )
-        completion = raw.parse()
-        cost += float(raw.headers.get("x-litellm-response-cost") or 0.0)
-        if completion.usage:
-            tin += completion.usage.prompt_tokens
-            tout += completion.usage.completion_tokens
-        msg = completion.choices[0].message
-        if not msg.tool_calls:
-            return Reply(msg.content or "", cost, tin, tout)
-        msgs.append(msg.model_dump(exclude_none=True))
-        for tc in msg.tool_calls:
-            try:
-                args = json.loads(tc.function.arguments or "{}")
-            except json.JSONDecodeError:
-                args = {}
-            msgs.append({"role": "tool", "tool_call_id": tc.id, "content": call_tool(tc.function.name, args)})
-    return Reply("(parei: muitas ações seguidas nesta mensagem; me diga como seguir)", cost, tin, tout)
+    """O laço de ferramentas agora é um grafo LangGraph (agente.py); este nome continua para quem já chamava."""
+    from . import agente
+    return agente.run(agent, system, messages, tools=tools, call_tool=call_tool, session=session, max_turns=max_turns)

@@ -38,6 +38,7 @@ class Agent:
     daily_budget_usd: float = 1.0      # teto por dia (aplicado pelo gateway, chave virtual própria)
     cat: dict = field(default_factory=lambda: dict(DEFAULT_CAT))
     skills: list = field(default_factory=list)   # ids em skills/<id>.md que o dono deu para este gato
+    capacidades: list = field(default_factory=list)   # o que ele pode fazer (capacidades.py); vazio = padrão da especialidade
 
     @property
     def display(self) -> str:
@@ -94,6 +95,11 @@ def validate(data: dict) -> Agent:
     if missing:
         raise ValueError(f"skill que não existe: {', '.join(missing)}")
     agent_skills = list(dict.fromkeys(wanted))
+    from . import capacidades as _caps
+    caps = [str(c) for c in (data.get("capacidades") or [])]
+    bad = [c for c in caps if c not in _caps.BY_ID]
+    if bad:
+        raise ValueError(f"capacidade que não existe: {', '.join(bad)}")
     try:
         temperature = min(1.0, max(0.0, float(data.get("temperature", 0.3))))
         daily = min(20.0, max(0.01, float(data.get("daily_budget_usd", 1.0))))
@@ -104,7 +110,7 @@ def validate(data: dict) -> Agent:
         papel=papel, especialidade=esp, role=str(data.get("role", "")).strip()[:200],
         personality=str(data.get("personality", "")).strip()[:600], system=str(data.get("system", "")).strip()[:6000],
         memory=memory, temperature=temperature, daily_budget_usd=daily,
-        cat={k: cat[k] for k in DEFAULT_CAT}, skills=agent_skills,
+        cat={k: cat[k] for k in DEFAULT_CAT}, skills=agent_skills, capacidades=list(dict.fromkeys(caps)),
     )
 
 

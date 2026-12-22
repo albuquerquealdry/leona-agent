@@ -3,9 +3,10 @@ import type { CatSpec } from "@/components/Cat";
 export type Papel = "lider" | "time";
 export type Agente = {
   name: string; nick: string; model: string; papel: Papel; especialidade: string; role: string; personality: string;
-  system: string; memory: string[]; temperature: number; max_tokens: number; budget_usd: number; daily_budget_usd: number; cat: CatSpec; skills: string[];
+  system: string; memory: string[]; temperature: number; max_tokens: number; budget_usd: number; daily_budget_usd: number; cat: CatSpec; skills: string[]; capacidades?: string[]; capacidades_efetivas?: string[];
 };
-export type Meta = { papeis: Papel[]; especialidades: string[]; etapas: Etapa[]; cat: { shapes: string[]; patterns: string[]; accessories: string[] } };
+export type Capacidade = { id: string; label: string; resumo: string; perigosa: boolean };
+export type Meta = { papeis: Papel[]; especialidades: string[]; etapas: Etapa[]; capacidades?: Capacidade[]; cat: { shapes: string[]; patterns: string[]; accessories: string[] } };
 export type Etapa = "ideia" | "escopo" | "time" | "cards" | "pronto";
 export type Segmento = { id: string; nome: string; objetivo: string; time: string[] };
 export type Card = { id: string; segmento: string; titulo: string; descricao: string; criterios: string[]; responsavel: string; depende_de: string[]; tamanho: "P" | "M" | "G"; status: "rascunho" | "pronto" };

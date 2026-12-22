@@ -149,8 +149,8 @@ def executar(s: CardState) -> CardState:
     p, card, agent, repo = _ctx(s)
     wt = E.new_worktree(repo, s["slug"], s["card"])    # pasta própria do card; retomar aqui = recomeçar a tentativa limpa
     from . import alvos
-    from .agents import OPS
-    E.write_context(s["slug"], s["card"], wt, with_targets=agent.especialidade in OPS and bool(alvos.alvos(p)))
+    from . import capacidades
+    E.write_context(s["slug"], s["card"], wt, with_targets=capacidades.has(agent, "iac") and bool(alvos.alvos(p)))
     before = keys.spend_of(agent.name)
     ok, msg = E.run_card(agent, wt, E.task_for(p, card, E.state(s["slug"])), _log(s))
     cur = E.state(s["slug"]).get(s["card"], {})

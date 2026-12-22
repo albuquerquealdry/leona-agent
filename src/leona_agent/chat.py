@@ -15,8 +15,12 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-from . import apps, execucao, ferramentas, llm, openhands, ops, planner, projetos, skills
-from .agents import OPS, Agent, list_agents
+from . import apps, capacidades, execucao, ferramentas, llm, openhands, ops, planner, projetos, skills
+from .agents import Agent, list_agents
+
+
+def _is_ops(agent: Agent) -> bool:
+    return any(capacidades.has(agent, c) for c in ("maquinas", "iac", "deploy"))
 from .config import DATA_DIR
 
 _lock = threading.Lock()
@@ -147,7 +151,7 @@ def situation(p: dict, agent: Agent) -> str:
                 line += "\n  meu computador ainda está ligando (o OpenHands leva uns 45 s)"
         lines.append(line)
     app = apps.status(p["slug"])
-    if agent.especialidade in OPS:
+    if _is_ops(agent):
         hs = ops.hosts(p)
         lines.append("\nMáquinas do projeto (só estas; o dono que ensinou):\n" + ("\n".join(
             f"- {h['nome']}: {h['usuario']}@{h['endereco']}:{h['porta']}" + (f" ({h['papel']})" if h.get("papel") else "")
@@ -182,7 +186,7 @@ def situation(p: dict, agent: Agent) -> str:
 
 
 def system_for(p: dict, agent: Agent) -> str:
-    team = "de operações (SRE/redes)" if agent.especialidade in OPS else "de desenvolvimento"
+    team = "de operações (SRE/redes)" if _is_ops(agent) else "de desenvolvimento"
     out = (f"Você é {agent.display}, um gato do time {team} do dono. {agent.role}".strip()
            + (f"\nSeu jeito: {agent.personality}" if agent.personality else "")
            + f"\n\nVocê está no projeto \"{p['nome']}\". Você programa os seus cards usando o OpenHands, um agente que roda "
@@ -203,7 +207,7 @@ def system_for(p: dict, agent: Agent) -> str:
              "pra você ver?\"). Não ofereça ajustes sem o dono pedir e não pergunte se deve avisar: avisar é automático. "
              "Nunca cite o nome das ferramentas "
              "nem use crases para elas: fale como gente (\"posso rodar local pra você ver?\").")
-    if agent.especialidade in OPS:
+    if _is_ops(agent):
         out += ("\n\nVOCÊ É DO TIME DE OPERAÇÕES (SRE/redes): cuida das máquinas do projeto listadas no AGORA, por SSH.\n"
                 "- rodar_comando(maquina, comando): roda um comando shell numa máquina. Use para diagnosticar (status, logs, "
                 "disco, rede, processos) e para manutenção (reiniciar serviço, limpar log, recarregar config). Um comando por "
@@ -301,7 +305,9 @@ OK = re.compile(r"\b(pode|roda|rode|manda|vai|sim|s|ok|autorizo|aprovo|confirmo|
 
 
 def tools_for(agent: Agent) -> list:
-    return TOOLS + OPS_TOOLS if agent.especialidade in OPS else TOOLS
+    """Só as ferramentas das capacidades do gato (marcadas na tela; sem marcação, o padrão da especialidade)."""
+    allowed = capacidades.tools_allowed(agent)
+    return [t for t in TOOLS + OPS_TOOLS if t["function"]["name"] in allowed]
 
 
 def _my_review_card(p: dict, agent: Agent) -> str | None:
@@ -354,6 +360,12 @@ def start_app(slug: str, agent: Agent, card: str | None) -> str:
 def make_call_tool(slug: str, agent: Agent, owner_text: str, log: list):
     def call(name: str, args: dict) -> str:
         args = {k: v for k, v in (args or {}).items() if v not in (None, "")}
+        dono_ok = args.pop("_dono_ok", None)
+        dono_ok = bool(OK.search(owner_text)) if dono_ok is None else bool(dono_ok)
+        if name not in capacidades.tools_allowed(agent):
+            r = f"ERRO: {agent.display} não tem a capacidade para '{name}' (o dono liga na tela do gato)"
+            log.append({"ferramenta": name, "resultado": r})
+            return r
         try:
             if name == "rodar_local":
                 r = start_app(slug, agent, args.get("card"))
@@ -376,35 +388,23 @@ def make_call_tool(slug: str, agent: Agent, owner_text: str, log: list):
                 execucao.redo(slug, args["card"], args.get("feedback", owner_text))
                 r = f"{args['card']} voltou para fazer de novo com o pedido do dono; já comecei"
             elif name == "rodar_comando":
-                if agent.especialidade not in OPS:
-                    raise ValueError("só o time de operações mexe nas máquinas")
                 r = ferramentas.call("rodar_comando", projeto=slug, gato=agent.name, maquina=args["maquina"],
-                                     comando=args["comando"], dono_ok=bool(OK.search(owner_text)))
+                                     comando=args["comando"], dono_ok=dono_ok)
             elif name == "criar_card_iac":
-                if agent.especialidade not in OPS:
-                    raise ValueError("só o time de operações cria card de infraestrutura")
                 cid = create_iac_card(slug, agent, args["titulo"], args.get("descricao", ""), args.get("criterios") or [])
                 r = f"card {cid} criado para você (infraestrutura). Se o dono pediu para fazer, chame executar com card={cid}."
             elif name == "consultar_alvo":
-                if agent.especialidade not in OPS:
-                    raise ValueError("só o time de operações consulta os alvos")
                 import json as _json
                 inv = ferramentas.call("inventario_alvo", projeto=slug, alvo=args["alvo"])
                 inv.pop("regras", None)
                 r = _json.dumps(inv, ensure_ascii=False)[:6000]
             elif name == "testar_alvo":
-                if agent.especialidade not in OPS:
-                    raise ValueError("só o time de operações mexe nos alvos")
                 t = ferramentas.call("testar_alvo", projeto=slug, alvo=args["alvo"])
                 r = f"conectei: {t.get('versao')}; templates: {', '.join(t.get('templates') or []) or 'nenhum'}; IDs em uso: {t.get('ids_em_uso')}" \
                     + (f"; AVISO: {t['aviso']}" if t.get("aviso") else "")
             elif name == "implantar":
-                if agent.especialidade not in OPS:
-                    raise ValueError("só o time de operações implanta")
-                r = ferramentas.call("implantar", projeto=slug, gato=agent.name, maquina=args["maquina"], dono_ok=bool(OK.search(owner_text)))
+                r = ferramentas.call("implantar", projeto=slug, gato=agent.name, maquina=args["maquina"], dono_ok=dono_ok)
             elif name == "testar_conexao":
-                if agent.especialidade not in OPS:
-                    raise ValueError("só o time de operações mexe nas máquinas")
                 t = ferramentas.call("testar_conexao", projeto=slug, maquina=args["maquina"])
                 r = (f"conectei: {t['saida'].strip()[:400]}" if t["ok"] else f"ERRO: não consegui entrar ({t['codigo']}): {t['saida'][-600:]}")
             elif name == "executar":
@@ -459,9 +459,20 @@ def _answer_inner(slug: str, agent: Agent, text: str, chat) -> None:
     mine = [m for m in messages(slug) if m["quem"] == name or m.get("para") == name][-HISTORY:]
     history = [{"role": "user" if m["quem"] == "voce" else "assistant", "content": m["texto"]} for m in mine]
     log: list = []
+    session = f"chat-{slug}-{name}"
+    waiting = _waiting_ok(slug, name)
     try:
-        reply = chat(agent, system_for(p, agent), history, tools=tools_for(agent), call_tool=make_call_tool(slug, agent, text, log),
-                     session=f"chat-{slug}-{name}")
+        call_tool = make_call_tool(slug, agent, text, log)
+        if waiting:   # o dono está respondendo a um pedido de OK: o turno pausado continua do mesmo ponto
+            from . import agente
+            ok = bool(OK.search(text)) and not NEG.search(text)
+            reply = agente.resume(agent, waiting, ok, tools=tools_for(agent), call_tool=call_tool, session=session)
+        else:
+            reply = chat(agent, system_for(p, agent), history, tools=tools_for(agent), call_tool=call_tool, session=session)
+        if getattr(reply, "pendente", None):
+            post(slug, name, _ok_question(reply.pendente), acoes=log, custo=reply.cost_usd, pergunta="ok_dono",
+                 thread=reply.pendente["thread"])
+            return
         texto, custo = reply.text.strip() or "Feito.", reply.cost_usd
     except llm.BudgetExceeded as e:
         texto, custo = f"Parei: {e}", 0.0
@@ -471,6 +482,28 @@ def _answer_inner(slug: str, agent: Agent, text: str, chat) -> None:
     p = projetos.load(slug)
     p["custo"] = round(p.get("custo", 0.0) + custo, 6)
     projetos.save(p)
+
+
+NEG = re.compile(r"\b(n[aã]o|nunca|cancela|cancelar|para|pare|espera)\b", re.I)
+
+
+def _waiting_ok(slug: str, cat: str) -> str | None:
+    """Thread do turno pausado deste gato, se a última fala dele foi um pedido de OK ainda sem resposta."""
+    msgs = messages(slug)
+    for m in reversed(msgs[:-1]):          # a última é a mensagem do dono que acabou de chegar
+        if m["quem"] == cat:
+            return m.get("thread") if m.get("pergunta") == "ok_dono" else None
+        if m["quem"] == "voce" and m.get("para") == cat:
+            return None
+    return None
+
+
+def _ok_question(pend: dict) -> str:
+    a = pend.get("args") or {}
+    what = {"rodar_comando": f"rodar `{a.get('comando')}` em {a.get('maquina')}",
+            "implantar": f"implantar a versão aprovada em {a.get('maquina')}"}.get(pend.get("ferramenta"), pend.get("ferramenta", "isso"))
+    why = str(pend.get("motivo", "")).split("(", 1)[-1].split(")", 1)[0] if "(" in str(pend.get("motivo", "")) else ""
+    return f"Preciso do seu OK para {what}" + (f" ({why})" if why else "") + ". Posso? (responda sim ou não)"
 
 
 # ---------- avisos automáticos da execução ----------

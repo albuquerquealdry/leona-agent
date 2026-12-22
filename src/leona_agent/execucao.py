@@ -333,9 +333,8 @@ def task_for(p: dict, card: dict, st: dict) -> str:
     if s.get("feedback"):
         out.append(f"## AJUSTE pedido pelo dono (tentativa {s.get('tentativa', 1)})\n{s['feedback']}\n"
                    "A tentativa anterior foi descartada: faça o card de novo levando isso em conta.")
-    from .agents import OPS
-    from . import alvos, iac, ops
-    if agent.especialidade in OPS and alvos.alvos(p):
+    from . import alvos, capacidades, iac, ops
+    if capacidades.has(agent, "iac") and alvos.alvos(p):
         key = ops.public_key()
         out.append(iac.task_section(p["slug"], key["publica"] if key else None, agent.skills))
     if s.get("tentativa", 1) and s.get("historico"):
