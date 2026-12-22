@@ -24,7 +24,7 @@ PROJECTS_DIR = Path(os.environ.get("LEONA_PROJECTS_DIR") or Path.home() / "leona
 ACTIVE = ("fazendo", "revisar", "feito")     # card nesses estados não pode mais ser editado no plano
 GITIGNORE = "\n".join([".venv/", "venv/", "node_modules/", "__pycache__/", "*.pyc", ".pytest_cache/", "dist/", "build/",
                        ".next/", "out/", ".npm/", ".cache/", "coverage/", "*.tsbuildinfo", "next-env.d.ts", "*.db",
-                       ".env", ".env.*", ".DS_Store", ".openhands/", "*.log"]) + "\n"
+                       ".env", ".env.*", ".DS_Store", ".openhands/", "*.log", ".leona/"]) + "\n"
 _lock = threading.RLock()
 _running: dict[str, str] = {}               # slug -> card que está rodando agora
 run_card = openhands.run                     # trocado nos testes
@@ -190,6 +190,51 @@ def _clean_main(repo: Path) -> None:
         _git(repo, "clean", "-fdq")
 
 
+def card_history(slug: str, card_id: str) -> str:
+    """Tudo o que já aconteceu com o card, tentativa por tentativa: o que o dono pediu e o que deu errado."""
+    s = state(slug).get(card_id, {})
+    out = [f"# Histórico do card {card_id}", ""]
+    for h in s.get("historico", []):
+        out.append(f"## Tentativa {h.get('tentativa')}: {h.get('status')} ({h.get('fim', '')})")
+        if h.get("feedback"):
+            out.append(f"Pedido do dono / erro levado para esta tentativa:\n{h['feedback'][:2500]}")
+        out.append(f"Resultado: {str(h.get('resultado', ''))[:1500]}\n")
+    pl = s.get("iac") or {}
+    if pl and not pl.get("ok"):
+        out.append(f"## Último plano (falhou)\n{str(pl.get('texto', ''))[-3000:]}\n")
+    for i, err in enumerate(pl.get("falhas_apply") or [], 1):
+        out.append(f"## Apply que falhou ({i})\n{err[-2500:]}\n")
+    return "\n".join(out) if len(out) > 2 else ""
+
+
+def write_context(slug: str, card_id: str, wt: Path, with_targets: bool) -> list[str]:
+    """Pasta .leona/ no worktree do card (fora do git): o que o gato precisa CONSULTAR antes de escrever."""
+    import json
+    d = wt / ".leona"
+    d.mkdir(exist_ok=True)
+    made = []
+    hist = card_history(slug, card_id)
+    if hist:
+        (d / "historico.md").write_text(hist)
+        made.append(".leona/historico.md (o que já aconteceu com este card, tentativa por tentativa)")
+    if with_targets:
+        from . import alvos, ferramentas
+        for a in alvos.alvos(projetos.load(slug)):
+            try:
+                inv = ferramentas.call("inventario_alvo", projeto=slug, alvo=a["nome"])
+                (d / f"alvo-{a['nome']}.json").write_text(json.dumps(inv, ensure_ascii=False, indent=2))
+                made.append(f".leona/alvo-{a['nome']}.json (o que existe no alvo AGORA: storages, arquivos, redes, máquinas, regras da API)")
+            except Exception as e:  # noqa: BLE001 - sem inventário o gato ainda trabalha, só avisamos
+                (d / f"alvo-{a['nome']}.erro.txt").write_text(f"não consegui ler o alvo agora: {e}")
+        try:
+            est = ferramentas.call("iac_estado", projeto=slug)
+            (d / "infra-estado.json").write_text(json.dumps(est, ensure_ascii=False, indent=2))
+            made.append(".leona/infra-estado.json (o que a infraestrutura deste projeto já tem, segundo o state)")
+        except Exception:  # noqa: BLE001
+            pass
+    return made
+
+
 def worktree_of(slug: str, card_id: str) -> Path:
     return DATA_DIR / "worktrees" / slug / card_id
 
@@ -293,6 +338,9 @@ def task_for(p: dict, card: dict, st: dict) -> str:
     if agent.especialidade in OPS and alvos.alvos(p):
         key = ops.public_key()
         out.append(iac.task_section(p["slug"], key["publica"] if key else None, agent.skills))
+    if s.get("tentativa", 1) and s.get("historico"):
+        out.append("## Tentativas anteriores\nEste card já teve tentativas. Leia .leona/historico.md antes de começar: "
+                   "não repita o que já deu errado.")
     out.append("## Regras\n- Trabalhe só neste repositório (/workspace). Leia o AGENTS.md e o README se existirem.\n"
                "- Faça só o que este card pede; não adiante outros cards.\n"
                "- Escreva testes quando fizer sentido e rode; deixe tudo passando.\n"

@@ -383,3 +383,37 @@ def test_proxmox_review_flags_hostname_drift(ops_project):
     assert len(probs) == 1 and "CT110" in probs[0] and "hostname" in probs[0]
     ch[0]["change"]["after"]["initialization"] = [{"hostname": "grafana"}]
     assert alvos.review_plan(ops_project, ch) == []
+
+
+def test_cat_gets_live_target_inventory_state_and_history(ops_project, monkeypatch):
+    import json
+    alvos.save(ops_project, PVE)
+    monkeypatch.setattr(alvos, "inventory", lambda slug, nome: {"maquinas": [{"vmid": 9002, "nome": "ubuntu-2404-cloud", "template": True}],
+                                                                "arquivos": {"local": {"import": ["local:import/noble.qcow2"]}}})
+    seen = {}
+
+    def run(agent, wt, task, log):
+        seen["files"] = sorted(p.name for p in (wt / ".leona").iterdir())
+        seen["inv"] = json.loads((wt / ".leona" / "alvo-proxmox-casa.json").read_text())
+        seen["task"] = task
+        (wt / "infra").mkdir(exist_ok=True)
+        (wt / "infra" / "main.tf").write_text("# vm\n")
+        return True, "ok"
+    monkeypatch.setattr(E, "run_card", run)
+    monkeypatch.setattr(iac, "_tofu", fake_tofu([]))
+    v = E.start(ops_project, background=False)
+    assert seen["files"] == ["alvo-proxmox-casa.json", "infra-estado.json"]
+    assert seen["inv"]["maquinas"][0]["template"] is True and "CONSULTE a pasta .leona/" in seen["task"]
+    assert all(".leona" not in f["arquivo"] for f in v["cards"]["C1"]["arquivos"])     # nunca entra no commit
+    E._set(ops_project, "C1", historico=[{"tentativa": 1, "status": "falhou", "feedback": "", "resultado": "filename: invalid filename"}])
+    assert "invalid filename" in E.card_history(ops_project, "C1")
+
+
+def test_proxmox_review_checks_download_extension(ops_project):
+    alvos.save(ops_project, PVE)
+    ch = [{"address": "proxmox_download_file.img", "type": "proxmox_download_file",
+           "change": {"actions": ["create"], "after": {"content_type": "import", "file_name": "noble-server-cloudimg-amd64.img"}}}]
+    probs = alvos.review_plan(ops_project, ch)
+    assert len(probs) == 1 and ".qcow2" in probs[0]
+    ch[0]["change"]["after"]["file_name"] = "noble.qcow2"
+    assert alvos.review_plan(ops_project, ch) == []

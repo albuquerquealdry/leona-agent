@@ -148,6 +148,9 @@ def executar(s: CardState) -> CardState:
     _passo(s, "executar")
     p, card, agent, repo = _ctx(s)
     wt = E.new_worktree(repo, s["slug"], s["card"])    # pasta própria do card; retomar aqui = recomeçar a tentativa limpa
+    from . import alvos
+    from .agents import OPS
+    E.write_context(s["slug"], s["card"], wt, with_targets=agent.especialidade in OPS and bool(alvos.alvos(p)))
     before = keys.spend_of(agent.name)
     ok, msg = E.run_card(agent, wt, E.task_for(p, card, E.state(s["slug"])), _log(s))
     cur = E.state(s["slug"]).get(s["card"], {})
@@ -185,7 +188,9 @@ def planejar(s: CardState) -> CardState:
 def corrigir(s: CardState) -> CardState:
     _passo(s, "corrigir")
     p, card, agent, repo = _ctx(s)
-    _, fmsg = E.run_card(agent, E.worktree_of(s["slug"], s["card"]), E.fix_task(p, card, s["plano"]["texto"]), _log(s, "-correcao"))
+    wt = E.worktree_of(s["slug"], s["card"])
+    E.write_context(s["slug"], s["card"], wt, with_targets=True)       # inventário fresco para a correção também
+    _, fmsg = E.run_card(agent, wt, E.fix_task(p, card, s["plano"]["texto"]), _log(s, "-correcao"))
     arquivos = _commit(repo, s["slug"], card, agent, f"{s['card']}: corrige o plano da infraestrutura")
     return {"correcoes": s.get("correcoes", 0) + 1, "arquivos": arquivos, "custo": max(0.0, keys.spend_of(agent.name) - s.get("gasto_antes", 0.0)),
             "plano": {**s["plano"], "correcao": fmsg[:1500]}}

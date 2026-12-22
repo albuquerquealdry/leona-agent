@@ -22,6 +22,11 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(ops, "KNOWN", tmp_path / "ops" / "known_hosts")
     aprovacoes.use_memory()
     monkeypatch.setattr(ambiente, "DATA_DIR", tmp_path / "dados")
+
+    def _sem_rede(*a, **k):
+        raise ValueError("teste: sem acesso a alvo de verdade")
+    monkeypatch.setattr(alvos, "_pve", _sem_rede)               # nenhum teste fala com um Proxmox de verdade
+    monkeypatch.setattr(alvos, "_url_status", lambda url: None)
     ferramentas.use_inprocess()
     monkeypatch.setattr(skills, "SKILLS_DIR", tmp_path / "skills")
     monkeypatch.setattr(alvos, "VAULT", tmp_path / "ops" / "cofre.json")

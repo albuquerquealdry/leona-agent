@@ -188,6 +188,11 @@ def task_section(slug: str, agent_pub_key: str | None, agent_skills: list | None
     req = "\n".join(f'    {name} = {{\n      source  = "{src}"\n      version = "{ver}"\n    }}' for name, (src, ver) in provs.items())
     out = ["## Infraestrutura como código (OpenTofu)",
            "Mudança de infraestrutura (criar container/VM, rede, disco) é feita SÓ com código OpenTofu na pasta infra/ do repo.",
+           "ANTES DE ESCREVER, CONSULTE a pasta .leona/ (o leona gerou agora, direto do alvo):\n"
+           "- .leona/alvo-<nome>.json: storages e o que cada um aceita, arquivos que JÁ existem (imagens, templates), redes,\n"
+           "  máquinas existentes (vmid, nome, IP, se é template) e as regras da API. Use os nomes e ids que estão lá; não invente.\n"
+           "- .leona/infra-estado.json: o que este projeto já criou (não recrie nem apague sem querer).\n"
+           "- .leona/historico.md: tentativas anteriores deste card e os erros delas.",
            "Alvos que o dono cadastrou:\n" + alvos.context_for(slug),
            "Regras:\n"
            f"- Declare os providers assim (versão fixa):\n  terraform {{\n  required_providers {{\n{req}\n  }}\n  }}\n"
@@ -220,3 +225,30 @@ def task_section(slug: str, agent_pub_key: str | None, agent_skills: list | None
 
 def drop(slug: str, card: str) -> None:
     shutil.rmtree(workdir(slug, card), ignore_errors=True)
+
+
+KEEP = ("vm_id", "node_name", "name", "hostname", "address", "gateway", "template_file_id", "file_name", "content_type",
+        "datastore_id", "url", "unprivileged", "started", "bridge", "size", "dedicated", "cores", "import_from", "id")
+
+
+def state_summary(slug: str) -> dict:
+    """Recursos que o state diz que existem, com os atributos úteis (sem segredo): o gato sabe o que já criou."""
+    f = _base(slug) / "state" / "terraform.tfstate"
+    if not f.exists():
+        return {"recursos": []}
+    data = json.loads(f.read_text())
+
+    def pick(v, depth=0):
+        if isinstance(v, dict):
+            return {k: pick(x, depth + 1) for k, x in v.items() if (k in KEEP or isinstance(x, (dict, list))) and depth < 12}
+        if isinstance(v, list):
+            return [pick(x, depth + 1) for x in v][:10]
+        return v
+
+    out = []
+    for r in data.get("resources", []):
+        for i in r.get("instances", []):
+            attrs = pick(i.get("attributes") or {})
+            attrs = {k: v for k, v in attrs.items() if v not in ({}, [], None)}
+            out.append({"recurso": f"{r['type']}.{r['name']}", "status": i.get("status", "ok"), "atributos": attrs})
+    return {"recursos": out}

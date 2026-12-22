@@ -75,6 +75,18 @@ def iac_aplicar(projeto: str, card: str) -> dict:
     return iac.apply(projeto, card)
 
 
+@server.tool(description="O que existe num alvo agora: storages, arquivos, redes, máquinas (id, nome, IP) e regras da API.")
+@_expected
+def inventario_alvo(projeto: str, alvo: str) -> dict:
+    return alvos.inventory(projeto, alvo)
+
+
+@server.tool(description="O que a infraestrutura do projeto já tem (recursos do state do OpenTofu, sem segredo).")
+@_expected
+def iac_estado(projeto: str) -> dict:
+    return iac.state_summary(projeto)
+
+
 def token() -> str:
     if not TOKEN_FILE.exists():
         TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)

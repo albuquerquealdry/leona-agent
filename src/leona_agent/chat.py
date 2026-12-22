@@ -209,7 +209,9 @@ def system_for(p: dict, agent: Agent) -> str:
                 "disco, rede, processos) e para manutenção (reiniciar serviço, limpar log, recarregar config). Um comando por "
                 "vez, curto, não interativo (nada de vim/top sem -b/less); prefira comandos com saída enxuta (| tail, | head).\n"
                 "- testar_conexao(maquina): confere se consigo entrar numa máquina SSH.\n"
-                "- testar_alvo(alvo): confere o acesso a um alvo de IaC (ex: o Proxmox) e vê templates e IDs livres.\n"
+                "- consultar_alvo(alvo): o que existe no alvo AGORA (imagens e templates prontos, máquinas com IP, redes). Consulte "
+                "antes de propor infraestrutura, para sugerir IP e id livres e reaproveitar template/imagem que já existe.\n"
+                "- testar_alvo(alvo): confere o acesso a um alvo de IaC (ex: o Proxmox).\n"
                 "- implantar(maquina): leva a versão aprovada (main) do projeto para a máquina e roda docker compose up. "
                 "Precisa de docker-compose.yml na main e do OK do dono (pergunte mostrando a máquina; rode de novo quando ele disser sim).\n"
                 "Card de infraestrutura NÃO roda local (não é um app): nunca ofereça rodar local para ele; o que o dono "
@@ -286,6 +288,8 @@ def create_iac_card(slug: str, agent: Agent, titulo: str, descricao: str, criter
 
 
 OPS_TOOLS += [
+    {"type": "function", "function": {"name": "consultar_alvo", "description": "Mostra o que existe num alvo agora (storages, imagens e templates, redes, máquinas com id/nome/IP). Use antes de propor ou criar infraestrutura.",
+                                      "parameters": {"type": "object", "properties": {"alvo": STR}, "required": ["alvo"]}}},
     {"type": "function", "function": {"name": "testar_alvo", "description": "Confere o acesso a um alvo de IaC (ex: Proxmox).",
                                       "parameters": {"type": "object", "properties": {"alvo": STR}, "required": ["alvo"]}}},
     {"type": "function", "function": {"name": "implantar", "description": "Implanta a main do projeto numa máquina (docker compose up). Precisa do OK do dono.",
@@ -381,6 +385,13 @@ def make_call_tool(slug: str, agent: Agent, owner_text: str, log: list):
                     raise ValueError("só o time de operações cria card de infraestrutura")
                 cid = create_iac_card(slug, agent, args["titulo"], args.get("descricao", ""), args.get("criterios") or [])
                 r = f"card {cid} criado para você (infraestrutura). Se o dono pediu para fazer, chame executar com card={cid}."
+            elif name == "consultar_alvo":
+                if agent.especialidade not in OPS:
+                    raise ValueError("só o time de operações consulta os alvos")
+                import json as _json
+                inv = ferramentas.call("inventario_alvo", projeto=slug, alvo=args["alvo"])
+                inv.pop("regras", None)
+                r = _json.dumps(inv, ensure_ascii=False)[:6000]
             elif name == "testar_alvo":
                 if agent.especialidade not in OPS:
                     raise ValueError("só o time de operações mexe nos alvos")

@@ -45,6 +45,7 @@ class Tipo:
     contexto: object = None        # fn(alvo, info_do_teste) -> texto para o gato
     revisar: object = None         # fn(alvo, info, resource_changes) -> lista de problemas do plano neste alvo
     skill: str = ""                # skill com a receita deste tipo de alvo (o gato sem ela recebe o texto na tarefa)
+    inventario: object = None      # fn(alvo, segredos) -> dict com o que existe no alvo agora (o gato lê antes de escrever)
     extra: dict = field(default_factory=dict)
 
 
@@ -82,6 +83,56 @@ def _pve_test(alvo: dict, segredos: dict) -> dict:
     if alvo["token_id"].startswith("root@"):
         out["aviso"] = ("o token é do root: o time tem poder total no Proxmox. Quando der, troque por um usuário só do leona "
                         "com papel limitado (veja 'Como preparar').")
+    return out
+
+
+PVE_REGRAS = [
+    "Arquivo baixado por download_file: content_type 'import' exige file_name terminando em .qcow2, .raw ou .vmdk; "
+    "'iso' aceita .iso ou .img; 'vztmpl' aceita .tar.zst, .tar.gz ou .tar.xz. A URL pode ter outro nome (ex: a imagem "
+    "cloud do Ubuntu é publicada como .img e salva como .qcow2).",
+    "Antes de baixar, veja em 'arquivos' se a imagem ou template já existe no storage: use o id que já está lá.",
+    "Se existe uma VM marcada como template (template = true em 'maquinas'), dá para criar a VM clonando: clone { vm_id = <id do template> }.",
+    "Disco de VM a partir de imagem: disk.import_from = <id em storage:import/...>; disk.file_id exige SSH no nó (o leona não tem).",
+    "Container: sempre unprivileged = true; com token de API só a feature 'nesting' é permitida (keyctl e outras dão 403).",
+    "Defina sempre initialization.hostname (letras minúsculas, números e hífen).",
+    "Use vmid e IP que NÃO aparecem em 'maquinas'; a rede de cada bridge está em 'redes'.",
+]
+
+
+def _pve_inventory(alvo: dict, segredos: dict) -> dict:
+    """O que existe no Proxmox agora: storages (o que aceitam e espaço), arquivos, redes, máquinas (id, nome, IP)."""
+    n = alvo["no"]
+    get = lambda path: _pve(alvo, segredos, path)   # noqa: E731
+    out: dict = {"no": n, "regras": PVE_REGRAS}
+    try:
+        st = get(f"/nodes/{n}/status")
+        out["recursos"] = {"cpus": (st.get("cpuinfo") or {}).get("cpus"), "memoria_livre_gb": round((st.get("memory") or {}).get("free", 0) / 1e9, 1)}
+    except ValueError:
+        pass
+    out["storages"], out["arquivos"] = [], {}
+    for x in get(f"/nodes/{n}/storage"):
+        aceita = [c for c in (x.get("content") or "").split(",") if c]
+        out["storages"].append({"nome": x["storage"], "tipo": x.get("type"), "aceita": aceita, "livre_gb": round((x.get("avail") or 0) / 1e9, 1)})
+        for ct in ("iso", "import", "vztmpl"):
+            if ct in aceita:
+                files = [c["volid"] for c in get(f"/nodes/{n}/storage/{x['storage']}/content?content={ct}")]
+                if files:
+                    out["arquivos"].setdefault(x["storage"], {})[ct] = files
+    out["redes"] = [{"bridge": b["iface"], "cidr": b.get("cidr"), "gateway": b.get("gateway")}
+                    for b in get(f"/nodes/{n}/network") if b.get("type") == "bridge"]
+    maquinas = []
+    for kind, path in (("container", "lxc"), ("vm", "qemu")):
+        for g in get(f"/nodes/{n}/{path}"):
+            item = {"vmid": int(g["vmid"]), "tipo": kind, "nome": g.get("name"), "status": g.get("status"), "template": bool(g.get("template"))}
+            try:
+                cfg = get(f"/nodes/{n}/{path}/{g['vmid']}/config")
+                net = cfg.get("net0", "") if kind == "container" else cfg.get("ipconfig0", "")
+                ip = next((p.split("=", 1)[1] for p in net.split(",") if p.startswith("ip=")), None)
+                item["ip"] = ip
+            except ValueError:
+                pass
+            maquinas.append(item)
+    out["maquinas"] = sorted(maquinas, key=lambda m: m["vmid"])
     return out
 
 
@@ -131,6 +182,11 @@ def _pve_review(alvo: dict, info: dict | None, changes: list) -> list[str]:
                            f"Templates que existem: {', '.join(sorted(have)) or 'nenhum'}. Baixe no código com "
                            "proxmox_virtual_environment_download_file (content_type = \"vztmpl\") e use o id dele.")
         if rc.get("type") in ("proxmox_virtual_environment_download_file", "proxmox_download_file"):
+            ext_ok = {"import": (".qcow2", ".raw", ".vmdk"), "iso": (".iso", ".img"), "vztmpl": (".tar.zst", ".tar.gz", ".tar.xz")}
+            ct, fname = after.get("content_type"), after.get("file_name")
+            if ct in ext_ok and isinstance(fname, str) and fname and not fname.endswith(ext_ok[ct]):
+                out.append(f"{rc['address']} salva '{fname}' como {ct}: o Proxmox exige nome terminando em "
+                           f"{' ou '.join(ext_ok[ct])} para esse tipo (400). Troque o file_name (a URL pode continuar igual).")
             url = after.get("url")
             if isinstance(url, str) and url.startswith("http"):
                 code = _url_status(url)
@@ -180,7 +236,7 @@ PROXMOX = Tipo(
                    "(ex: VM.Allocate, VM.Config.*, VM.PowerMgmt, VM.Audit, Datastore.AllocateSpace, Datastore.Audit, SDN.Use, "
                    "Sys.Audit) e dê ao usuário no nó/storage que ele pode usar; 3) em API Tokens, crie um token para leona@pve "
                    "(desmarque 'Privilege Separation' ou dê o mesmo papel ao token) e cole o ID e o segredo aqui. Nunca use o root."),
-    test=_pve_test, env=_pve_env, contexto=_pve_context, revisar=_pve_review, skill="proxmox-vm-e-container",
+    test=_pve_test, env=_pve_env, contexto=_pve_context, revisar=_pve_review, skill="proxmox-vm-e-container", inventario=_pve_inventory,
 )
 
 TIPOS = {t.id: t for t in (PROXMOX,)}
@@ -348,3 +404,13 @@ def review_plan(slug: str, changes: list) -> list[str]:
 def skills_for(slug: str) -> list[str]:
     """Skills com as receitas dos tipos de alvo que o projeto usa (ex: proxmox-vm-e-container)."""
     return list(dict.fromkeys(TIPOS[a["tipo"]].skill for a in alvos(ambiente.ctx(slug)) if TIPOS[a["tipo"]].skill))
+
+
+def inventory(slug: str, nome: str) -> dict:
+    p = ambiente.ctx(slug)
+    a = alvo_of(p, nome)
+    t = TIPOS[a["tipo"]]
+    if not t.inventario:
+        return {}
+    owner = slug if any(x["nome"] == nome for x in ambiente.own(p, "alvos")) else ambiente.GERAL
+    return t.inventario(a, secrets_of(owner, nome))
