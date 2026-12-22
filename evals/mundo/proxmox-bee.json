@@ -1,0 +1,148 @@
+{
+ "no": "bee",
+ "recursos": {
+  "cpus": 4,
+  "memoria_livre_gb": 28.7
+ },
+ "storages": [
+  {
+   "nome": "local-lvm",
+   "tipo": "lvmthin",
+   "aceita": [
+    "images",
+    "rootdir"
+   ],
+   "livre_gb": 102.2
+  },
+  {
+   "nome": "local",
+   "tipo": "dir",
+   "aceita": [
+    "backup",
+    "import",
+    "vztmpl",
+    "iso",
+    "snippets"
+   ],
+   "livre_gb": 25.3
+  }
+ ],
+ "arquivos": {
+  "local": {
+   "iso": [
+    "local:iso/ubuntu-22.04-cloudimg-amd64.img"
+   ],
+   "import": [
+    "local:import/noble-server-cloudimg-amd64.qcow2"
+   ],
+   "vztmpl": [
+    "local:vztmpl/alpine-3.23-default_20260116_amd64.tar.xz",
+    "local:vztmpl/debian-12-standard_12.12-1_amd64.tar.zst",
+    "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst",
+    "local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst"
+   ]
+  }
+ },
+ "redes": [
+  {
+   "bridge": "vmbr1",
+   "cidr": "10.0.2.0/18",
+   "gateway": null
+  },
+  {
+   "bridge": "vmbr0",
+   "cidr": "10.0.0.50/24",
+   "gateway": "10.0.0.1"
+  }
+ ],
+ "maquinas": [
+  {
+   "vmid": 100,
+   "tipo": "vm",
+   "nome": "k8s-cp",
+   "status": "stopped",
+   "template": false,
+   "ip": "dhcp"
+  },
+  {
+   "vmid": 101,
+   "tipo": "vm",
+   "nome": "k8s-slave-1",
+   "status": "stopped",
+   "template": false,
+   "ip": "dhcp"
+  },
+  {
+   "vmid": 102,
+   "tipo": "container",
+   "nome": "technitiumdns",
+   "status": "running",
+   "template": false,
+   "ip": "dhcp"
+  },
+  {
+   "vmid": 104,
+   "tipo": "container",
+   "nome": "jupyternotebook",
+   "status": "running",
+   "template": false,
+   "ip": "dhcp"
+  },
+  {
+   "vmid": 105,
+   "tipo": "container",
+   "nome": "postgresql",
+   "status": "running",
+   "template": false,
+   "ip": "dhcp"
+  },
+  {
+   "vmid": 106,
+   "tipo": "container",
+   "nome": "ignis",
+   "status": "running",
+   "template": false,
+   "ip": "dhcp"
+  },
+  {
+   "vmid": 107,
+   "tipo": "container",
+   "nome": "weaviate",
+   "status": "running",
+   "template": false,
+   "ip": "dhcp"
+  },
+  {
+   "vmid": 110,
+   "tipo": "container",
+   "nome": "grafana",
+   "status": "running",
+   "template": false,
+   "ip": "10.0.0.65/24"
+  },
+  {
+   "vmid": 200,
+   "tipo": "container",
+   "nome": "openbao",
+   "status": "running",
+   "template": false,
+   "ip": "10.0.0.60/24"
+  },
+  {
+   "vmid": 9000,
+   "tipo": "vm",
+   "nome": "ubuntu-clean-template",
+   "status": "stopped",
+   "template": true,
+   "ip": null
+  },
+  {
+   "vmid": 9002,
+   "tipo": "vm",
+   "nome": "ubuntu-2404-cloud",
+   "status": "stopped",
+   "template": true,
+   "ip": "dhcp"
+  }
+ ]
+}
