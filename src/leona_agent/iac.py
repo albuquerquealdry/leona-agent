@@ -53,6 +53,30 @@ FORBIDDEN = [(r'data\s+"external"', 'data "external" (roda programa local)'), (r
              (r'provider\s+"(external|local)"', "provider external/local"), (r"\bkubeconfig\b|~/\.ssh|/root/", "caminho local da máquina do leona")]
 
 
+# remote-exec abre um terminal (PTY): comando que pagina ou é interativo espera uma tecla para sempre e trava o apply
+def _line_problems(line: str) -> list[str]:
+    out = []
+    if re.search(r"\bsystemctl\b.*\b(status|show|cat|list-[a-z-]+)\b", line) and "--no-pager" not in line:
+        out.append("systemctl sem --no-pager (abre o paginador)")
+    if re.search(r"\bjournalctl\b", line) and "--no-pager" not in line:
+        out.append("journalctl sem --no-pager (abre o paginador)")
+    if re.search(r"(^|[\s;&|\"])(less|more|vim?|nano)(\s|\"|$)", line):
+        out.append("comando interativo (less/more/vim/nano)")
+    if re.search(r"(^|[\s;&|\"])top(\s|\"|$)", line) and not re.search(r"\btop\b.*\s-b", line):
+        out.append("top sem -b")
+    if re.search(r"(^|[\s;&|\"])watch\s", line):
+        out.append("watch (não termina)")
+    return out
+
+
+def _remote_exec_problems(text: str) -> list[str]:
+    out = []
+    for block in re.findall(r'provisioner\s+"remote-exec"\s*\{(.*?)\n\s*connection\s*\{', text, re.S):
+        for line in block.splitlines():
+            out += _line_problems(line)
+    return out
+
+
 def check_code(work: Path) -> str | None:
     for tf in work.rglob("*.tf"):
         if tf.name.startswith("_leona_"):
@@ -61,6 +85,11 @@ def check_code(work: Path) -> str | None:
         for pat, why in FORBIDDEN:
             if re.search(pat, text):
                 return f"{tf.relative_to(work)} usa {why}, que o leona não permite (o plan roda antes da sua revisão)"
+        inter = _remote_exec_problems(text)
+        if inter:
+            return (f"{tf.relative_to(work)}: o remote-exec tem {', '.join(sorted(set(inter)))}. O remote-exec abre um terminal e "
+                    "esse comando fica esperando uma tecla para sempre, travando o apply. Use --no-pager (systemctl, journalctl), "
+                    "top -b -n1, e nada de less/more/vim/nano/watch.")
     return None
 
 

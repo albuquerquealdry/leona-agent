@@ -417,3 +417,17 @@ def test_proxmox_review_checks_download_extension(ops_project):
     assert len(probs) == 1 and ".qcow2" in probs[0]
     ch[0]["change"]["after"]["file_name"] = "noble.qcow2"
     assert alvos.review_plan(ops_project, ch) == []
+
+
+def test_check_code_refuses_pagers_in_remote_exec(tmp_path):
+    w = tmp_path / "w"
+    w.mkdir()
+    base = 'resource "x" "y" {{\n  provisioner "remote-exec" {{\n    inline = [\n      "{cmd}"\n    ]\n    connection {{\n      type = "ssh"\n    }}\n  }}\n}}\n'
+    (w / "main.tf").write_text(base.format(cmd="systemctl status python-api"))
+    assert "paginador" in iac.check_code(w)
+    (w / "main.tf").write_text(base.format(cmd="systemctl --no-pager status python-api"))
+    assert iac.check_code(w) is None
+    (w / "main.tf").write_text(base.format(cmd="journalctl -u app -n 20"))
+    assert "journalctl" in iac.check_code(w)
+    (w / "main.tf").write_text(base.format(cmd="systemctl enable --now python-api"))
+    assert iac.check_code(w) is None
