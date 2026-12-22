@@ -354,7 +354,7 @@ def rodada(dataset: str, *, vezes: int = 3, modelo: str | None = None, so: list[
             return Evaluation(name="nota_da_rodada", value=round(sum(vals) / len(vals), 3) if vals else 0.0)
 
         ds.run_experiment(name=f"{d['dataset']} ({d['gato']})", run_name=nome_rodada, task=task, evaluators=[nota_item],
-                          run_evaluators=[media], max_concurrency=2, description=nota or None,
+                          run_evaluators=[media], max_concurrency=1, description=nota or None,
                           metadata={"gato": d["gato"], "modelo": agent.model, "vezes": str(vezes), "commit": _commit()})
         telemetria.flush()
         usou_langfuse = True
@@ -456,7 +456,9 @@ def iniciar(dataset: str, vezes: int = 3, nota: str = "") -> dict:
     if nota.strip():
         cmd += ["--nota", nota.strip()[:300]]
     with open(log, "w") as fh:
-        pr = subprocess.Popen(cmd, cwd=str(ROOT), stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+        import os
+        env = {**os.environ, "PYTHONUNBUFFERED": "1"}     # sem isso o progresso só aparece no fim (saída em buffer)
+        pr = subprocess.Popen(cmd, cwd=str(ROOT), stdout=fh, stderr=subprocess.STDOUT, start_new_session=True, env=env)
     st = {"pid": pr.pid, "dataset": dataset, "gato": d["gato"], "vezes": vezes, "nota": nota, "log": str(log),
           "total": len(d["cenarios"]), "inicio": datetime.now().strftime("%H:%M")}
     ESTADO.write_text(json.dumps(st))
