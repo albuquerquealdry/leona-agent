@@ -431,3 +431,24 @@ def test_check_code_refuses_pagers_in_remote_exec(tmp_path):
     assert "journalctl" in iac.check_code(w)
     (w / "main.tf").write_text(base.format(cmd="systemctl enable --now python-api"))
     assert iac.check_code(w) is None
+
+
+def test_outcome_scores_are_recorded(ops_project, monkeypatch):
+    from leona_agent import telemetria
+    got = []
+    monkeypatch.setattr(telemetria, "pontuar", lambda trace, nome, valor, **k: got.append((nome, valor)))
+    alvos.save(ops_project, PVE)
+    monkeypatch.setattr(iac, "_tofu", fake_tofu([]))
+
+    def run(agent, repo, task, log):
+        (repo / "infra").mkdir(exist_ok=True)
+        (repo / "infra" / "main.tf").write_text("# vm\n")
+        return True, "ok"
+    monkeypatch.setattr(E, "run_card", run)
+    E.start(ops_project, background=False)
+    names = dict(got)
+    assert names["status_ao_terminar"] == "revisar" and names["tentativa"] == 1 and names["plano_ok"] is True
+    E.approve(ops_project, "C1")
+    names = dict(got)
+    assert names["apply_ok"] is True and names["aprovado"] is True and names["aprovado_de_primeira"] is True
+    assert names["tentativas_ate_aprovar"] == 1

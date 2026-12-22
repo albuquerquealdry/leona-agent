@@ -210,6 +210,18 @@ def make_call_tool(p: dict, team_map: dict, log: list, lider: str = ""):
 
 def turn(slug: str, text: str, *, chat=llm.chat) -> dict:
     """Uma mensagem do dono: grava, chama o líder, grava a resposta e o que ele mudou. Devolve o projeto."""
+    from . import telemetria
+    p0 = projetos.load(slug)
+    with telemetria.trabalho(f"líder {p0['lider']}", session=slug, user=p0["lider"], tags=["lider"],
+                             metadata={"projeto": slug, "etapa": p0["etapa"]}, input=text) as obs:
+        p = _turn(slug, text, chat=chat)
+        last = p["conversa"][-1] if p["conversa"] else {}
+        telemetria.fim(obs, output=last.get("texto"), metadata={"custo_usd": last.get("custo"), "acoes": [a["ferramenta"] for a in last.get("acoes") or []],
+                                                               "etapa_depois": p["etapa"]})
+        return p
+
+
+def _turn(slug: str, text: str, *, chat=llm.chat) -> dict:
     p = projetos.load(slug)
     agents = {a.name: a for a in list_agents()}
     lider = agents.get(p["lider"])

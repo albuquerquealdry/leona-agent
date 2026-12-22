@@ -20,7 +20,7 @@ from typing import Annotated, TypedDict
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from . import llm
+from . import llm, telemetria
 from .agents import Agent
 
 PEDE_OK = "PRECISA DO OK DO DONO"
@@ -73,9 +73,8 @@ def _build(agent: Agent, tools: list, call_tool, session: str, max_turns: int):
             raise llm.BudgetExceeded(f"{agent.display} passou do teto desta mensagem (US$ {s.get('custo', 0.0):.4f} / {agent.budget_usd})")
         raw = llm._create(agent, model=agent.model, temperature=agent.temperature, max_tokens=agent.max_tokens,
                           messages=s["messages"], tools=tools or None,
-                          extra_body={"metadata": {"session_id": session, "trace_name": f"leona {session}",
-                                                   "generation_name": f"{agent.name}#{s.get('rodadas', 0)}",
-                                                   "tags": [f"agent:{agent.name}", f"session:{session}"]}})
+                          extra_body={"metadata": {"generation_name": f"{agent.name}#{s.get('rodadas', 0)}",
+                                                   "tags": [f"agent:{agent.name}"]}})   # o trace (nome, sessão) é o do leona
         completion = raw.parse()
         msg = completion.choices[0].message.model_dump(exclude_none=True)
         u = completion.usage
@@ -91,13 +90,20 @@ def _build(agent: Agent, tools: list, call_tool, session: str, max_turns: int):
             args = json.loads(tc["args"]) if isinstance(tc["args"], str) else dict(tc["args"])
         except json.JSONDecodeError:
             args = {}
-        result = call_tool(tc["name"], dict(args))
+        with telemetria.passo(f"ferramenta: {tc['name']}", tipo="tool", input=args) as obs:
+            result = call_tool(tc["name"], dict(args))
+            pede = isinstance(result, str) and result.startswith(PEDE_OK)
+            telemetria.fim(obs, output=result, level="ERROR" if str(result).startswith("ERRO") else ("WARNING" if pede else None),
+                           metadata={"pediu_ok_do_dono": pede})
         if isinstance(result, str) and result.startswith(PEDE_OK):
             # pausa de verdade: o estado está salvo; ao retomar, este nó roda de novo e o interrupt devolve a resposta
             decisao = interrupt({"ferramenta": tc["name"], "args": args, "motivo": result})
             ok = bool((decisao or {}).get("ok"))
-            result = call_tool(tc["name"], {**args, "_dono_ok": ok}) if ok else \
-                "O dono NÃO autorizou. Não rode isso; diga a ele que não rodou e pergunte se quer outra coisa."
+            with telemetria.passo(f"ferramenta: {tc['name']} (depois do OK)", tipo="tool", input=args,
+                                  metadata={"dono_autorizou": ok}) as obs:
+                result = call_tool(tc["name"], {**args, "_dono_ok": ok}) if ok else \
+                    "O dono NÃO autorizou. Não rode isso; diga a ele que não rodou e pergunte se quer outra coisa."
+                telemetria.fim(obs, output=result)
         msg = {"role": "tool", "tool_call_id": tc["id"], "content": str(result)}
         return {"messages": s["messages"] + [msg], "pendentes": s["pendentes"][1:]}
 

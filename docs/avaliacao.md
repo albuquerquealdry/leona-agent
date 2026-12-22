@@ -90,3 +90,28 @@ longo do tempo. Lê do Langfuse (scores e experimentos) e das tabelas do leona.
 5. promptfoo para red teaming (backlog).
 
 Cada passo registra antes/depois para o diário.
+
+## 6. Passo 1 feito: instrumentação (2026-12-22)
+
+`telemetria.py` (SDK `langfuse==5.3.0`, OpenTelemetry):
+- **Trace por unidade de trabalho**, criado pelo leona: `chat <gato>` (turno do gato), `líder <nome>` (turno do líder),
+  `card <id>` (execução no worker), `apply <id>`, `plano de novo <id>`. `session_id` = projeto, `user_id` = gato, tags
+  (`chat`, `card`, `gato:x`, `projeto:y`, `retomado`), metadados (card, título, tentativa, capacidades, modelo).
+- **Observações filhas**: cada nó do grafo do card (`executar`, `openhands`, `commitar`, `planejar`, `corrigir`,
+  `finalizar`, `aplicar`, `juntar`) e cada ferramenta do gato (`ferramenta: X`, com argumentos, resultado, erro e se
+  pediu o OK do dono; e `ferramenta: X (depois do OK)` com a decisão).
+- **Chamadas de modelo dentro do trace**: o leona manda o cabeçalho `traceparent` ao LiteLLM, e o `langfuse_otel`
+  aninha a geração no passo atual (testado: mesma `trace_id`).
+- **Scores de resultado** no trace do card: `status_ao_terminar`, `tentativa`, `custo_usd`, `plano_ok`,
+  `revisao_barrou`, `corrigiu_o_plano_sozinho`, `alvo_inacessivel`, `apply_ok`, `dono_pediu_ajuste`, `descartado`,
+  `aprovado`, `aprovado_de_primeira`, `tentativas_ate_aprovar`.
+- Testes nunca mandam dados (`LEONA_TELEMETRIA=0` no conftest); sem chaves do Langfuse tudo vira no-op.
+
+**Limitação conhecida (OpenHands):** o CLI do OpenHands não aceita cabeçalho extra por variável de ambiente, então as
+chamadas dele não entram dentro do trace do card. Elas ficam ligadas pelo passo `openhands`, que registra a chave do
+gato (`agent-<nome>`) e a janela de tempo (`janela_inicio`/`janela_fim`); o worker roda um card por projeto por vez.
+Uma chave virtual por execução resolveria, mas furaria o teto diário por gato. O caminho certo é mover o teto para o
+nível de "usuário" do LiteLLM (várias chaves sob o mesmo orçamento) e aí usar uma chave por execução.
+
+Verificado de ponta a ponta num projeto descartável: turno de chat (raiz `chat Pipoca` com a geração do `gemini-flash`
+dentro) e card (raiz `card C1` com `executar`, `openhands`, `commitar`, `finalizar`), mais os scores de aprovação.

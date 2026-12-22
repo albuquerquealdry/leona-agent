@@ -22,7 +22,7 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from . import execucao as E
-from . import keys, projetos
+from . import keys, projetos, telemetria
 from .agents import load_agent
 
 PASSOS = {"executar": "o gato está trabalhando no OpenHands", "commitar": "guardando o que ele fez (git)",
@@ -152,7 +152,13 @@ def executar(s: CardState) -> CardState:
     from . import capacidades
     E.write_context(s["slug"], s["card"], wt, with_targets=capacidades.has(agent, "iac") and bool(alvos.alvos(p)))
     before = keys.spend_of(agent.name)
-    ok, msg = E.run_card(agent, wt, E.task_for(p, card, E.state(s["slug"])), _log(s))
+    with telemetria.passo("openhands", tipo="agent", metadata={"chave_do_gato": f"agent-{agent.name}", "modelo": agent.model,
+                                                             "worktree": str(wt), "log": str(_log(s))}) as oh:
+        from datetime import datetime, timezone
+        ini = datetime.now(timezone.utc).isoformat()
+        ok, msg = E.run_card(agent, wt, E.task_for(p, card, E.state(s["slug"])), _log(s))
+        telemetria.fim(oh, output=msg[:2000], level=None if ok else "ERROR",
+                       metadata={"janela_inicio": ini, "janela_fim": datetime.now(timezone.utc).isoformat(), "ok": ok})
     cur = E.state(s["slug"]).get(s["card"], {})
     cancel = cur.get("status") != "fazendo" or cur.get("tentativa") != s["tentativa"]
     return {"ok": ok, "msg": msg, "gasto_antes": before, "custo": max(0.0, keys.spend_of(agent.name) - before), "cancelado": cancel}
@@ -196,6 +202,20 @@ def corrigir(s: CardState) -> CardState:
             "plano": {**s["plano"], "correcao": fmsg[:1500]}}
 
 
+def _final_scores(s: CardState, status: str) -> None:
+    sl, c = s["slug"], s["card"]
+    E._score(sl, c, "status_ao_terminar", status)
+    E._score(sl, c, "tentativa", int(s.get("tentativa") or 1))
+    E._score(sl, c, "custo_usd", round(float(s.get("custo") or 0.0), 5))
+    pl = s.get("plano")
+    if pl:
+        txt = str(pl.get("texto", ""))
+        E._score(sl, c, "plano_ok", bool(pl.get("ok")))
+        E._score(sl, c, "revisao_barrou", "não vai funcionar no alvo" in txt or "recusei rodar o plan" in txt or bool(s.get("correcoes")))
+        E._score(sl, c, "corrigiu_o_plano_sozinho", bool(s.get("correcoes")) and bool(pl.get("ok")))
+        E._score(sl, c, "alvo_inacessivel", alvo_inacessivel(txt))
+
+
 def finalizar(s: CardState) -> CardState:
     _passo(s, "finalizar")
     if s.get("cancelado"):
@@ -205,9 +225,11 @@ def finalizar(s: CardState) -> CardState:
     if not s.get("ok"):
         E._drop_branch(repo, branch)
         E._finish(s["slug"], s["card"], "falhou", msg, [], cost)
+        _final_scores(s, "falhou")
     elif not files:
         E._drop_branch(repo, branch)
         E._finish(s["slug"], s["card"], "falhou", f"não mudou nenhum arquivo. O que ele disse: {msg}", [], cost)
+        _final_scores(s, "falhou")
     else:
         pl = s.get("plano")
         if pl:
@@ -216,6 +238,7 @@ def finalizar(s: CardState) -> CardState:
                 else "\n\nO plano da infraestrutura FALHOU (veja no card)."
         E.remove_worktree(repo, s["slug"], s["card"])   # a branch fica para revisão; a pasta do card não é mais precisa
         E._finish(s["slug"], s["card"], "revisar", msg, files, cost)
+        _final_scores(s, "revisar")
     return {}
 
 
@@ -244,10 +267,21 @@ def _depois_plano(s: CardState) -> str:
     return "corrigir"
 
 
+def _traced(name: str, fn, tipo: str = "chain"):
+    """O nó do grafo vira uma observação no trace do trabalho (com o que mudou no estado como saída)."""
+    def wrap(s):
+        with telemetria.passo(name, tipo=tipo, metadata={"card": s.get("card"), "tentativa": s.get("tentativa")}) as obs:
+            out = fn(s)
+            telemetria.fim(obs, output={k: v for k, v in (out or {}).items() if k not in ("plano",)} | (
+                {"plano_ok": out["plano"].get("ok")} if isinstance(out, dict) and out.get("plano") else {}))
+            return out
+    return wrap
+
+
 def build():
     g = StateGraph(CardState)
     for name, fn in (("executar", executar), ("commitar", commitar), ("planejar", planejar), ("corrigir", corrigir), ("finalizar", finalizar)):
-        g.add_node(name, fn)
+        g.add_node(name, _traced(name, fn, "agent" if name in ("executar", "corrigir") else "chain"))
     g.add_edge(START, "executar")
     g.add_conditional_edges("executar", lambda s: END if s.get("cancelado") else "commitar", ["commitar", END])
     g.add_conditional_edges("commitar", _depois_commit, ["planejar", "finalizar"])
@@ -289,8 +323,8 @@ def juntar(s: ApplyState) -> ApplyState:
 
 def build_apply():
     g = StateGraph(ApplyState)
-    g.add_node("aplicar", aplicar)
-    g.add_node("juntar", juntar)
+    g.add_node("aplicar", _traced("aplicar", aplicar, "tool"))
+    g.add_node("juntar", _traced("juntar", juntar))
     g.add_edge(START, "aplicar")
     g.add_edge("aplicar", "juntar")
     g.add_edge("juntar", END)
@@ -302,7 +336,11 @@ def run_inline(slug: str, card: str, tentativa: int) -> None:
     from langgraph.checkpoint.memory import InMemorySaver
     graph = build().compile(checkpointer=InMemorySaver())
     try:
-        _invoke(graph, {"slug": slug, "card": card, "tentativa": tentativa, "correcoes": 0}, slug, card, tentativa)
+        with telemetria.trabalho(f"card {card}", session=slug, tags=["card", "inline"], metadata={"projeto": slug, "card": card, "tentativa": tentativa}):
+            tid = telemetria.trace_id()
+            if tid:
+                E._set(slug, card, trace_id=tid)
+            _invoke(graph, {"slug": slug, "card": card, "tentativa": tentativa, "correcoes": 0}, slug, card, tentativa)
     except Exception:  # noqa: BLE001 - já virou card falhou dentro do _invoke
         pass
 
@@ -326,6 +364,24 @@ def _invoke(graph, entrada, slug: str, card: str, tentativa: int) -> None:
 # ---------- o worker ----------
 
 def _run_one(graphs: dict, run: tuple, resume: bool) -> None:
+    run_id, slug, card, tentativa, tipo = run
+    try:
+        p = projetos.load(slug)
+        c = next((x for x in p["cards"] if x["id"] == card), {})
+        nome = {"aplicar": f"apply {card}", "replanejar": f"plano de novo {card}"}.get(tipo, f"card {card}")
+        with telemetria.trabalho(nome, session=slug, user=c.get("responsavel"),
+                                 tags=[tipo, f"gato:{c.get('responsavel')}", f"projeto:{slug}"] + (["retomado"] if resume else []),
+                                 metadata={"projeto": slug, "card": card, "titulo": c.get("titulo"), "tentativa": tentativa, "run": run_id},
+                                 input=c.get("descricao")):
+            tid = telemetria.trace_id()
+            if tid:
+                E._set(slug, card, **({"trace_apply": tid} if tipo == "aplicar" else {"trace_id": tid}))
+            _run_one_inner(graphs, run, resume)
+    finally:
+        telemetria.flush()
+
+
+def _run_one_inner(graphs: dict, run: tuple, resume: bool) -> None:
     run_id, slug, card, tentativa, tipo = run
     try:
         if tipo == "replanejar":

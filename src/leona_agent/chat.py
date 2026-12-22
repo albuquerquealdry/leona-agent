@@ -15,7 +15,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-from . import apps, capacidades, execucao, ferramentas, llm, openhands, ops, planner, projetos, skills
+from . import apps, capacidades, execucao, ferramentas, llm, openhands, ops, planner, projetos, skills, telemetria
 from .agents import Agent, list_agents
 
 
@@ -454,6 +454,13 @@ def _answer(slug: str, agent: Agent, text: str, chat) -> None:
 
 
 def _answer_inner(slug: str, agent: Agent, text: str, chat) -> None:
+    with telemetria.trabalho(f"chat {agent.display}", session=slug, user=agent.name, tags=["chat", f"gato:{agent.name}"],
+                             metadata={"projeto": slug, "capacidades": ",".join(capacidades.of(agent)), "modelo": agent.model},
+                             input=text) as obs:
+        _answer_turn(slug, agent, text, chat, obs)
+
+
+def _answer_turn(slug: str, agent: Agent, text: str, chat, obs) -> None:
     name = agent.name
     p = projetos.load(slug)
     mine = [m for m in messages(slug) if m["quem"] == name or m.get("para") == name][-HISTORY:]
@@ -470,8 +477,9 @@ def _answer_inner(slug: str, agent: Agent, text: str, chat) -> None:
         else:
             reply = chat(agent, system_for(p, agent), history, tools=tools_for(agent), call_tool=call_tool, session=session)
         if getattr(reply, "pendente", None):
-            post(slug, name, _ok_question(reply.pendente), acoes=log, custo=reply.cost_usd, pergunta="ok_dono",
-                 thread=reply.pendente["thread"])
+            q = _ok_question(reply.pendente)
+            post(slug, name, q, acoes=log, custo=reply.cost_usd, pergunta="ok_dono", thread=reply.pendente["thread"])
+            telemetria.fim(obs, output=q, metadata={"pausou_para_ok": True, "custo_usd": reply.cost_usd})
             return
         texto, custo = reply.text.strip() or "Feito.", reply.cost_usd
     except llm.BudgetExceeded as e:
@@ -479,6 +487,9 @@ def _answer_inner(slug: str, agent: Agent, text: str, chat) -> None:
     except Exception as e:  # noqa: BLE001
         texto, custo = _model_error(agent, e), 0.0
     post(slug, name, texto, acoes=log, custo=custo)
+    erros = sum(1 for a in log if str(a.get("resultado", "")).startswith("ERRO"))
+    telemetria.fim(obs, output=texto, metadata={"custo_usd": custo, "ferramentas": [a["ferramenta"] for a in log], "ferramentas_com_erro": erros,
+                                                "retomou_pedido_de_ok": bool(waiting)})
     p = projetos.load(slug)
     p["custo"] = round(p.get("custo", 0.0) + custo, 6)
     projetos.save(p)

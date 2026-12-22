@@ -56,6 +56,10 @@ def _stale_key(e: Exception) -> bool:
 
 def _create(agent: Agent, **kwargs):
     """Chama o gateway; em erro passageiro (503, 429, timeout) espera e tenta de novo."""
+    from . import telemetria
+    tp = telemetria.traceparent()            # a geração aparece dentro do trace aberto (turno, card, apply)
+    if tp:
+        kwargs["extra_headers"] = {**(kwargs.get("extra_headers") or {}), **tp}
     resynced = False
     for attempt in range(len(RETRY_WAITS) + 1):
         try:

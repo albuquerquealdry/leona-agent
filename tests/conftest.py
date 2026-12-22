@@ -29,6 +29,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(alvos, "_url_status", lambda url: None)
     ferramentas.use_inprocess()
     agente.use_memory()
+    monkeypatch.setenv("LEONA_TELEMETRIA", "0")      # testes nunca mandam trace para o Langfuse de verdade
     monkeypatch.setattr(skills, "SKILLS_DIR", tmp_path / "skills")
     monkeypatch.setattr(alvos, "VAULT", tmp_path / "ops" / "cofre.json")
     monkeypatch.setattr(alvos, "INFO", {})

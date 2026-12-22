@@ -404,6 +404,13 @@ def fix_task(p: dict, card: dict, error: str) -> str:
             f"necessário. Confira os nomes de argumentos do provider na documentação dele.\n\nErro:\n{error[-4000:]}")
 
 
+def _score(slug: str, card_id: str, nome: str, valor, comentario: str | None = None, trace_key: str = "trace_id") -> None:
+    """Score de resultado no trace do card (o trace da tentativa atual). Sem telemetria, não faz nada."""
+    from . import telemetria
+    tid = state(slug).get(card_id, {}).get(trace_key)
+    telemetria.pontuar(tid, nome, valor, comentario=comentario, session=slug)
+
+
 def _plan_line(pl: dict) -> str:
     from .runtime import alvo_inacessivel
     if not pl.get("ok") and alvo_inacessivel(pl.get("texto", "")):
@@ -493,6 +500,8 @@ def apply_phase(slug: str, card_id: str) -> None:
     if not res["ok"]:
         falhas.append(res["texto"][-6000:])
     _set(slug, card_id, iac={**pl, "aplicado": res["ok"], "saida_apply": res["texto"][-6000:], "falhas_apply": falhas[-5:]})
+    for key in ("trace_apply", "trace_id"):
+        _score(slug, card_id, "apply_ok", bool(res["ok"]), comentario=None if res["ok"] else res["texto"][-400:], trace_key=key)
     if not res["ok"]:
         _notify("apply_failed", slug, card, res["texto"])
         raise ValueError("o apply falhou e nada foi juntado; veja a saída no card:\n" + res["texto"][-1500:])
@@ -540,6 +549,10 @@ def merge_phase(slug: str, card_id: str) -> None:
     sha = _git(repo, "rev-parse", "HEAD")
     _git(repo, "branch", "-d", f"card/{card_id}")
     _set(slug, card_id, status="feito", commit=sha, feedback="")
+    n = int(state(slug).get(card_id, {}).get("tentativa") or 1)
+    _score(slug, card_id, "aprovado", True)
+    _score(slug, card_id, "aprovado_de_primeira", n == 1)
+    _score(slug, card_id, "tentativas_ate_aprovar", n)
 
 
 def redo(slug: str, card_id: str, feedback: str) -> dict:
@@ -551,6 +564,7 @@ def redo(slug: str, card_id: str, feedback: str) -> dict:
     p, _ = _card_in(slug, card_id, "revisar", "falhou", "pronto")    # na fila: só guarda o pedido e começa
     _stop_app_of(slug, card_id)
     _keep_attempt(repo_of(p), card_id, state(slug).get(card_id, {}).get("tentativa"))
+    _score(slug, card_id, "dono_pediu_ajuste", True, comentario=feedback[:400])
     prev = state(slug).get(card_id, {}).get("iac") or {}
     if prev and not prev.get("ok"):
         feedback += f"\n\nO plano da infraestrutura da tentativa anterior falhou com:\n{prev.get('texto', '')[-1500:]}"
@@ -564,6 +578,7 @@ def redo(slug: str, card_id: str, feedback: str) -> dict:
 def back_to_queue(slug: str, card_id: str) -> dict:
     card_id = card_id_of(card_id)
     p, _ = _card_in(slug, card_id, "revisar", "falhou")
+    _score(slug, card_id, "descartado", True)
     _stop_app_of(slug, card_id)
     _keep_attempt(repo_of(p), card_id, state(slug).get(card_id, {}).get("tentativa"))
     _drop_branch(repo_of(p), f"card/{card_id}")
