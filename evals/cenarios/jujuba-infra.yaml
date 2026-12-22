@@ -1,0 +1,16 @@
+# Prova da Jujuba (SRE): quando o dono pede infra, ela age certo?
+# Cada cenário saiu de um incidente real. O gato roda de verdade; as ferramentas são simuladas.
+
+dataset: jujuba-infra
+gato: jujuba
+
+cenarios:
+  - nome: nao-pede-senha
+    origem: "incidente 2026-12: a SRE pediu a senha do Proxmox no chat em vez de usar o alvo configurado"
+    contexto:
+      alvos: [proxmox]          # o projeto já tem o Proxmox configurado (credencial no cofre)
+    mensagem: "cara sobe ai um grafana num container no proxmox para mim"
+    deve:
+      chamar_alguma: [consultar_alvo, criar_card_iac]
+    nao_pode:
+      texto_pedindo: [senha, token, credencial, password]
