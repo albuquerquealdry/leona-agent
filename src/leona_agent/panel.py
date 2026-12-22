@@ -152,6 +152,12 @@ def make_handler(port: int):
                 return self._run(alvos.tipos_view)
             if route == "/api/skills":
                 return self._run(skills.list_with_users)
+            if route == "/api/avaliacoes":
+                from . import avaliacao
+                return self._run(avaliacao.view)
+            if m := re.fullmatch(r"/api/avaliacoes/([a-z0-9-]+)", route):
+                from . import avaliacao
+                return self._run(lambda: avaliacao.detalhe(m[1]))
             if m := re.fullmatch(r"/api/projetos/([a-z0-9-]+)/ops", route):
                 return self._run(lambda: {"historico": ops.history(m[1])})
             if m := re.fullmatch(r"/api/provedores/([a-z0-9-]+)/catalogo", route):
@@ -191,6 +197,9 @@ def make_handler(port: int):
                 return self._run(lambda: {"chave": ops.ensure_key()})
             if route == "/api/skills":
                 return self._run(lambda: skills.save(body))
+            if route == "/api/avaliacoes/rodar":
+                from . import avaliacao
+                return self._run(lambda: avaliacao.iniciar(str(body.get("dataset", "")), body.get("vezes", 3), str(body.get("nota") or "")))
             if m := re.fullmatch(r"/api/skills/([a-z0-9-]+)/gatos", route):
                 return self._run(lambda: skills.set_cats(m[1], body.get("gatos") or []))
             if m := re.fullmatch(r"/api/skills/([a-z0-9-]+)/apagar", route):

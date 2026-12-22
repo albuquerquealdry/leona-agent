@@ -17,6 +17,7 @@ def main() -> None:
     a.add_argument("--modelo", help="troca o modelo do gato só nesta rodada")
     a.add_argument("--so", nargs="+", help="só estes cenários")
     a.add_argument("--sem-langfuse", action="store_true", help="não sincroniza dataset nem registra experimento")
+    a.add_argument("--nota", default="", help="o que mudou desde a última rodada (aparece na tela Avaliação e no Langfuse)")
     args = ap.parse_args()
     if args.cmd == "panel":
         from .panel import serve_panel
@@ -38,7 +39,8 @@ def main() -> None:
         if not args.dataset:
             print("provas:", ", ".join(avaliacao.listar()))
             return
-        r = avaliacao.rodada(args.dataset, vezes=args.vezes, modelo=args.modelo, so=args.so, langfuse=not args.sem_langfuse)
+        r = avaliacao.rodada(args.dataset, vezes=args.vezes, modelo=args.modelo, so=args.so, langfuse=not args.sem_langfuse,
+                              nota=args.nota)
         print(avaliacao.relatorio(r))
 
 

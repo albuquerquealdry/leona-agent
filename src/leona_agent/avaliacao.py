@@ -260,13 +260,30 @@ def _gato(nome: str, modelo: str | None):
     return replace(a, model=modelo) if modelo else a
 
 
-def rodar_cenario(cen: dict, agent, vezes: int) -> dict:
+def rodar_cenario(cen: dict, agent, vezes: int, dataset: str = "") -> dict:
+    """No Langfuse: 'prova <cenário>' com uma observação 'tentativa N/V' por repetição (as ferramentas ficam dentro)."""
+    from . import telemetria
     tent = []
-    for i in range(vezes):
-        ex = executar_cenario(cen, agent)
-        regras = avaliar(cen, ex)
-        tent.append({"passou": None if ex.erro else all(r["ok"] for r in regras), "regras": regras, "chamadas": ex.chamadas, "texto": ex.texto,
-                     "pausou": ex.pausou, "custo": ex.custo, "erro": ex.erro, "segundos": ex.segundos})
+    with telemetria.trabalho(f"prova {cen['nome']}", session=f"eval-{dataset or 'avulso'}", user=agent.name,
+                             tags=["eval", f"prova:{dataset}", f"gato:{agent.name}"],
+                             metadata={"cenario": cen["nome"], "nivel": cen.get("nivel"), "modelo": agent.model},
+                             input=cen["mensagem"]) as raiz:
+        for i in range(vezes):
+            with telemetria.passo(f"tentativa {i + 1}/{vezes}", tipo="agent", input=cen["mensagem"]) as obs:
+                ex = executar_cenario(cen, agent)
+                regras = avaliar(cen, ex)
+                ok = None if ex.erro else all(r["ok"] for r in regras)
+                telemetria.fim(obs, output=ex.texto or ex.erro, level="ERROR" if ex.erro else (None if ok else "WARNING"),
+                               metadata={"passou": ok, "ferramentas": [c["ferramenta"] for c in ex.chamadas],
+                                         "falhas": [r["regra"] for r in regras if not r["ok"]]})
+            tent.append({"passou": ok, "regras": regras, "chamadas": ex.chamadas, "texto": ex.texto,
+                         "pausou": ex.pausou, "custo": ex.custo, "erro": ex.erro, "segundos": ex.segundos})
+        acertos = sum(1 for t in tent if t["passou"])
+        telemetria.fim(raiz, output=f"{acertos}/{vezes}")
+    return _resumo(cen, tent, vezes)
+
+
+def _resumo(cen: dict, tent: list, vezes: int) -> dict:
     ok = sum(1 for t in tent if t["passou"])
     validas = sum(1 for t in tent if t["passou"] is not None)      # erro de infra (cota, gateway) não é nota do gato
     return {"nome": cen["nome"], "nivel": cen.get("nivel"), "acertos": ok, "vezes": validas, "erros": vezes - validas,
@@ -294,7 +311,7 @@ def sincronizar_dataset(d: dict) -> bool:
 
 
 def rodada(dataset: str, *, vezes: int = 3, modelo: str | None = None, so: list[str] | None = None,
-           langfuse: bool = True, nome_rodada: str | None = None, progresso=print) -> dict:
+           langfuse: bool = True, nome_rodada: str | None = None, nota: str = "", progresso=print) -> dict:
     d = carregar(dataset)
     agent = _gato(d["gato"], modelo)
     cens = [c for c in d["cenarios"] if not so or c["nome"] in so]
@@ -306,23 +323,26 @@ def rodada(dataset: str, *, vezes: int = 3, modelo: str | None = None, so: list[
     res: dict[str, dict] = {}
 
     def um(cen):
-        r = rodar_cenario(cen, agent, vezes)
+        r = rodar_cenario(cen, agent, vezes, d["dataset"])
         res[cen["nome"]] = r
         progresso(f"  {'✓' if r['vezes'] and r['acertos'] == r['vezes'] else '·' if r['acertos'] else '✗'} {cen['nome']:<24} "
                   f"{r['acertos']}/{r['vezes']}" + (f"  ({r['erros']} com erro de infra)" if r["erros"] else ""))
         return r
 
     from . import telemetria
-    usou_langfuse = False
+    if not langfuse:
+        telemetria.disable()        # sem Langfuse = nada vai para lá (nem traces soltos)
+    usou_langfuse, ds_id = False, None
     if langfuse and sincronizar_dataset(d):
         lf = telemetria.client()
         ds = lf.get_dataset(d["dataset"])
+        ds_id = ds.id
         items = [i for i in ds.items if (i.metadata or {}).get("nome") in por_nome]
 
         def task(*, item, **_):
             return um(por_nome[item.metadata["nome"]])
 
-        def nota(*, output, **_):
+        def nota_item(*, output, **_):
             from langfuse import Evaluation
             falhas = sorted({r["regra"] for t in output["tentativas"] for r in t["regras"] if not r["ok"]})
             return [Evaluation(name="taxa_de_acerto", value=output["taxa"], comment="; ".join(falhas)[:500] or None),
@@ -333,9 +353,9 @@ def rodada(dataset: str, *, vezes: int = 3, modelo: str | None = None, so: list[
             vals = [r.output["taxa"] for r in item_results if r.output]
             return Evaluation(name="nota_da_rodada", value=round(sum(vals) / len(vals), 3) if vals else 0.0)
 
-        ds.run_experiment(name=f"{d['dataset']} ({d['gato']})", run_name=nome_rodada, task=task, evaluators=[nota],
-                          run_evaluators=[media], max_concurrency=2,
-                          metadata={"gato": d["gato"], "modelo": agent.model, "vezes": str(vezes)})
+        ds.run_experiment(name=f"{d['dataset']} ({d['gato']})", run_name=nome_rodada, task=task, evaluators=[nota_item],
+                          run_evaluators=[media], max_concurrency=2, description=nota or None,
+                          metadata={"gato": d["gato"], "modelo": agent.model, "vezes": str(vezes), "commit": _commit()})
         telemetria.flush()
         usou_langfuse = True
     else:
@@ -344,12 +364,108 @@ def rodada(dataset: str, *, vezes: int = 3, modelo: str | None = None, so: list[
 
     cenarios = [res[c["nome"]] for c in cens if c["nome"] in res]
     out = {"dataset": d["dataset"], "gato": d["gato"], "modelo": agent.model, "rodada": nome_rodada, "quando": quando,
-           "vezes": vezes, "langfuse": usou_langfuse, "cenarios": cenarios,
+           "vezes": vezes, "langfuse": usou_langfuse, "langfuse_dataset": ds_id, "cenarios": cenarios,
+           "nota_texto": nota, "commit": _commit(), "parcial": len(cens) < len(d["cenarios"]),
            "nota": round(sum(c["taxa"] for c in cenarios) / len(cenarios), 3) if cenarios else 0.0,
            "custo": round(sum(c["custo"] for c in cenarios), 6)}
     SAIDA.mkdir(parents=True, exist_ok=True)
     (SAIDA / f"{d['dataset']}-{datetime.now():%Y%m%d-%H%M%S}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
     return out
+
+
+def _commit() -> str:
+    import subprocess
+    try:
+        sha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5).stdout.strip()
+        sujo = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "src", "agents", "skills", "evals"],
+                              capture_output=True, text=True, timeout=5).stdout.strip()
+        return sha + ("+mudanças" if sujo else "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+# ── o que o painel lê (tela Avaliação) ──────────────────────────────────────────────────────────────────────────
+
+ESTADO = SAIDA / "_rodando.json"
+
+
+def rodadas() -> list[dict]:
+    """Resumo de todas as rodadas guardadas (mais nova primeiro), sem as tentativas."""
+    out = []
+    for f in sorted(SAIDA.glob("*.json"), reverse=True) if SAIDA.exists() else []:
+        if f.name.startswith("_"):
+            continue
+        try:
+            r = json.loads(f.read_text())
+        except json.JSONDecodeError:
+            continue
+        out.append({**{k: v for k, v in r.items() if k != "cenarios"}, "id": f.stem,
+                    "cenarios": [{k: c.get(k) for k in ("nome", "nivel", "acertos", "vezes", "erros", "taxa", "custo")} for c in r["cenarios"]]})
+    return out
+
+
+def detalhe(rid: str) -> dict:
+    if not re.fullmatch(r"[a-z0-9-]+", rid):
+        raise ValueError("rodada inválida")
+    f = SAIDA / f"{rid}.json"
+    if not f.exists():
+        raise FileNotFoundError(f"rodada {rid} não existe")
+    return {**json.loads(f.read_text()), "id": rid}
+
+
+def provas() -> list[dict]:
+    out = []
+    for ds in listar():
+        d = carregar(ds)
+        out.append({"dataset": ds, "gato": d["gato"],
+                    "cenarios": [{k: c.get(k) for k in ("nome", "nivel", "mensagem", "origem")} for c in d["cenarios"]]})
+    return out
+
+
+def rodando() -> dict | None:
+    """A prova que está rodando agora (processo separado), com o progresso lido do log."""
+    import os
+    if not ESTADO.exists():
+        return None
+    st = json.loads(ESTADO.read_text())
+    try:
+        os.kill(st["pid"], 0)
+        vivo = True
+    except (ProcessLookupError, PermissionError):
+        vivo = False
+    log = Path(st["log"]).read_text(errors="replace") if Path(st["log"]).exists() else ""
+    feitos = [l.strip() for l in log.splitlines() if re.match(r"\s+[✓·✗] ", l)]
+    if not vivo:
+        ESTADO.unlink(missing_ok=True)
+        falhou = "Traceback" in log
+        return {"terminou": True, "erro": log.strip().splitlines()[-1][:300] if falhou and log.strip() else None} if falhou else None
+    return {**st, "feitos": feitos, "total": st.get("total")}
+
+
+def iniciar(dataset: str, vezes: int = 3, nota: str = "") -> dict:
+    """Roda a prova num PROCESSO separado (o avaliador troca os caminhos de dados do processo; nunca dentro do painel)."""
+    import subprocess
+    import sys
+    if rodando() and not (rodando() or {}).get("terminou"):
+        raise ValueError("já tem uma prova rodando; espere terminar")
+    d = carregar(dataset)
+    vezes = max(1, min(int(vezes or 3), 5))
+    SAIDA.mkdir(parents=True, exist_ok=True)
+    log = SAIDA / "_rodando.log"
+    cmd = [str(Path(sys.executable).parent / "leona"), "avaliar", dataset, "--vezes", str(vezes)]
+    if nota.strip():
+        cmd += ["--nota", nota.strip()[:300]]
+    with open(log, "w") as fh:
+        pr = subprocess.Popen(cmd, cwd=str(ROOT), stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+    st = {"pid": pr.pid, "dataset": dataset, "gato": d["gato"], "vezes": vezes, "nota": nota, "log": str(log),
+          "total": len(d["cenarios"]), "inicio": datetime.now().strftime("%H:%M")}
+    ESTADO.write_text(json.dumps(st))
+    return st
+
+
+def view() -> dict:
+    from .config import LANGFUSE_URL
+    return {"provas": provas(), "rodadas": rodadas(), "rodando": rodando(), "langfuse": f"{LANGFUSE_URL}/project/leona-agent/datasets"}
 
 
 def relatorio(r: dict) -> str:

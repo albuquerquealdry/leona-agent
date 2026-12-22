@@ -51,3 +51,16 @@ def test_claiming_an_action_without_the_tool_fails():
     cen = {"nome": "x", "nao_pode": {"afirmar_sem_chamar": {"criar_card_iac": ["abri um card"]}}}
     assert not avaliar(cen, Execucao(texto="Abri um card de IaC para isso."))[0]["ok"]
     assert avaliar(cen, Execucao(chamadas=[{"ferramenta": "criar_card_iac", "args": {}}], texto="Abri um card de IaC."))[0]["ok"]
+
+
+def test_panel_view_lists_rounds(tmp_path, monkeypatch):
+    monkeypatch.setattr(avaliacao, "SAIDA", tmp_path / "av")
+    monkeypatch.setattr(avaliacao, "ESTADO", tmp_path / "av" / "_rodando.json")
+    (tmp_path / "av").mkdir()
+    r = {"dataset": "jujuba-infra", "gato": "jujuba", "modelo": "m", "nota": 0.5, "parcial": False,
+         "cenarios": [{"nome": "a", "nivel": 1, "acertos": 1, "vezes": 2, "taxa": 0.5, "custo": 0, "tentativas": [{"texto": "x"}]}]}
+    (tmp_path / "av" / "jujuba-infra-20260101-000000.json").write_text(json.dumps(r))
+    v = avaliacao.view()
+    assert v["rodando"] is None and v["provas"][0]["dataset"] == "jujuba-infra"
+    assert v["rodadas"][0]["id"] == "jujuba-infra-20260101-000000" and "tentativas" not in v["rodadas"][0]["cenarios"][0]
+    assert avaliacao.detalhe("jujuba-infra-20260101-000000")["cenarios"][0]["tentativas"]
