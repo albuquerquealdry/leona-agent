@@ -428,11 +428,15 @@ def rodando() -> dict | None:
     if not ESTADO.exists():
         return None
     st = json.loads(ESTADO.read_text())
-    try:
-        os.kill(st["pid"], 0)
-        vivo = True
-    except (ProcessLookupError, PermissionError):
-        vivo = False
+    try:   # o painel é o pai: recolhe o filho que terminou (senão ele vira zumbi e "kill 0" diz que está vivo)
+        pid, _ = os.waitpid(st["pid"], os.WNOHANG)
+        vivo = pid == 0
+    except ChildProcessError:          # não é filho deste processo (painel reiniciado): pergunta ao sistema
+        try:
+            os.kill(st["pid"], 0)
+            vivo = True
+        except (ProcessLookupError, PermissionError):
+            vivo = False
     log = Path(st["log"]).read_text(errors="replace") if Path(st["log"]).exists() else ""
     feitos = [l.strip() for l in log.splitlines() if re.match(r"\s+[✓·✗] ", l)]
     if not vivo:
